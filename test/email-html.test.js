@@ -7,6 +7,8 @@ import {
   subjectFor,
   textToHtml,
   htmlToPlainText,
+  stripPreview,
+  stripQuotedTail,
 } from "../email-html.js";
 import { buildSendPayload } from "../provider.js";
 
@@ -78,10 +80,7 @@ test("reply all omits the current inbox and keeps CC", () => {
     direction: "inbound",
     from_email: "jane@example.net",
     from_name: "Jane",
-    to: [
-      { address: "support@achswap.app" },
-      { address: "other@example.net" },
-    ],
+    to: [{ address: "support@achswap.app" }, { address: "other@example.net" }],
     cc: [{ address: "cc@example.net" }, { address: "support@achswap.app" }],
     reply_to: [],
   };
@@ -100,7 +99,10 @@ test("reply all omits the current inbox and keeps CC", () => {
     ),
     ["jane@example.net"],
   );
-  assert.deepEqual(replyRecipients(parent, "support@achswap.app", "forward").to, []);
+  assert.deepEqual(
+    replyRecipients(parent, "support@achswap.app", "forward").to,
+    [],
+  );
   assert.equal(subjectFor("Hello", "forward"), "Fwd: Hello");
 });
 
@@ -134,7 +136,10 @@ test("provider payload includes html, cc and bcc and omits empty copies", () => 
 test("text to html round-trips line breaks without executing markup", () => {
   const html = textToHtml(`Hello <b>team</b>\nNext`);
   assert.match(html, /Hello &lt;b&gt;team&lt;\/b&gt;<br>Next/);
-  assert.equal(htmlToPlainText("<p>Safe <strong>text</strong></p>"), "Safe text");
+  assert.equal(
+    htmlToPlainText("<p>Safe <strong>text</strong></p>"),
+    "Safe text",
+  );
 });
 
 test("preserves body background, media queries and protocol-relative images", () => {
@@ -184,4 +189,31 @@ test("table-cell CTA with bgcolor is a button and stays an anchor", () => {
   assert.match(html, /data-email-role="button"/);
   assert.match(html, /padding: 12px 24px/);
   assert.match(html, /bgcolor="#003579"/);
+});
+test("list preview survives truncated HTML and drops entities", () => {
+  const preview = stripPreview(
+    `<html><head><style>body{background:#fff}</style></head><body><script>alert(1)</script>` +
+      `<p>Jane &amp; Co said it&#39;s ready.</p><table class="wrap" width="600" align=`,
+  );
+  assert.equal(preview, "Jane & Co said it's ready.");
+  assert.doesNotMatch(preview, /[<>]/);
+  assert.doesNotMatch(preview, /alert|background/);
+});
+test("list preview shows the new reply, not the history it quotes", () => {
+  const reply =
+    "Those badges are live now.\n\nThanks,\nAustin\n\n" +
+    "On Thu, Sep 10, 2026 at 9:00 AM Austin Newkirk <austin@example.net>\nwrote:\n\n" +
+    "> Hi team,\n> Could you check the badge on our profiles?";
+  assert.equal(
+    stripPreview(stripQuotedTail(reply)),
+    "Those badges are live now. Thanks, Austin",
+  );
+  const divided = `Replying above.\n--------------- Original Message ---------------\nFrom: someone`;
+  assert.equal(stripQuotedTail(divided), "Replying above.");
+  // Nothing above the quote: keep the whole message rather than show nothing.
+  const bottom = "> Hi team,\n> Could you check?\n\nYes, all set.";
+  assert.equal(stripQuotedTail(bottom), bottom);
+  // An ordinary sentence ending in "wrote:" is not a quote marker.
+  const plain = "As the docs wrote: this is still the message body.";
+  assert.equal(stripQuotedTail(plain), plain);
 });

@@ -220,10 +220,55 @@ export function htmlToPlainText(html) {
   }).trim();
 }
 
+const ENTITIES = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  "#39": "'",
+  "#x27": "'",
+  "#34": '"',
+};
+
+// Quote markers, matching splitQuotedText in public/email-render.js.
+// Keep the two aligned.
+const QUOTE_ATTRIBUTION =
+  /^\s*(?:(?:on|at)\b[\s\S]{10,400}?|[\s\S]{0,200}?<[^<>@\s]+@[^<>\s]+>[\s\S]{0,40}?)\bwrote\s*:\s*$/i;
+const QUOTE_DIVIDER =
+  /^\s*(?:-{2,}\s*(?:original message|forwarded message|original-nachricht)\s*-{2,}|_{10,})\s*$/i;
+
+// Everything a reply quotes, dropped, so the list shows what the sender just
+// wrote instead of the same history under every conversation. Falls back to
+// the whole text when there is nothing above the quote.
+export function stripQuotedTail(text) {
+  const lines = String(text || "").split(/\r\n|\r|\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (
+      !QUOTE_DIVIDER.test(lines[i]) &&
+      !QUOTE_ATTRIBUTION.test(lines[i]) &&
+      !QUOTE_ATTRIBUTION.test(`${lines[i]} ${lines[i + 1] || ""}`.trim()) &&
+      !/^\s{0,3}>/.test(lines[i])
+    )
+      continue;
+    return lines.slice(0, i).join("\n").trim() || String(text || "");
+  }
+  return String(text || "");
+}
+
+// One line of readable text for the conversation list. The source may be a
+// truncated HTML body, so unclosed script/style blocks and a half-written tag
+// at the cut have to go as well -- otherwise raw markup lands in the list.
 export function stripPreview(value) {
   return String(value || "")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
+    .replace(/<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, " ")
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, " ")
+    .replace(/<[^>]*(?:>|$)/g, " ")
+    .replace(
+      /&(#x?[0-9a-f]+|[a-z]+);/gi,
+      (all, name) => ENTITIES[name.toLowerCase()] ?? all,
+    )
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 180);
@@ -293,7 +338,9 @@ export function replyRecipients(parent, inboxAddress, mode = "reply") {
     };
   }
   if (parent?.direction === "outbound") {
-    const nextTo = uniqueAddresses(to.filter((entry) => entry.address !== inbox));
+    const nextTo = uniqueAddresses(
+      to.filter((entry) => entry.address !== inbox),
+    );
     return {
       to: nextTo.length ? nextTo : uniqueAddresses(to),
       cc: uniqueAddresses(
@@ -359,7 +406,11 @@ function cssUrlSafe(value) {
 function cssValueAllowed(property, value) {
   const trimmed = String(value || "").trim();
   if (!trimmed || trimmed.length > 800) return false;
-  if (/javascript:|expression\s*\(|-moz-binding|behavior\s*:|@import/i.test(trimmed))
+  if (
+    /javascript:|expression\s*\(|-moz-binding|behavior\s*:|@import/i.test(
+      trimmed,
+    )
+  )
     return false;
   if (!cssUrlSafe(trimmed)) return false;
   if (property === "position" && !/^(static|relative)\b/i.test(trimmed))
@@ -374,9 +425,11 @@ function propertyAllowed(property) {
 function safeSelector(selector) {
   const value = String(selector || "").trim();
   if (!value || value.length > 800) return false;
-  if (/javascript:|expression\s*\(|@import|<\/style|@font-face|@keyframes|@charset|@layer|@supports/i.test(
-    value,
-  ))
+  if (
+    /javascript:|expression\s*\(|@import|<\/style|@font-face|@keyframes|@charset|@layer|@supports/i.test(
+      value,
+    )
+  )
     return false;
   return true;
 }
@@ -433,12 +486,15 @@ export function sanitizeCssText(css) {
     .replace(/</g, "")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/@import[^;{}]*;?/gi, "");
-  text = text.replace(/url\s*\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (all, quote, url) => {
-    const normalized = normalizeUrl(url.trim());
-    return safeResourceUrl(normalized, "css")
-      ? `url(${quote}${normalized}${quote})`
-      : "none";
-  });
+  text = text.replace(
+    /url\s*\(\s*(['"]?)([^)'"]+)\1\s*\)/gi,
+    (all, quote, url) => {
+      const normalized = normalizeUrl(url.trim());
+      return safeResourceUrl(normalized, "css")
+        ? `url(${quote}${normalized}${quote})`
+        : "none";
+    },
+  );
   return sanitizeCssRules(text);
 }
 
@@ -461,7 +517,10 @@ export function normalizeUrl(value) {
 export function safeHref(value) {
   const href = normalizeUrl(value);
   if (!href || href.length > 2000) return null;
-  if (/^(https?:|mailto:)/i.test(href) && !/^https?:\/\/javascript\b/i.test(href))
+  if (
+    /^(https?:|mailto:)/i.test(href) &&
+    !/^https?:\/\/javascript\b/i.test(href)
+  )
     return href;
   if (href.startsWith("#") && /^#[A-Za-z][\w:-]*$/.test(href)) return href;
   return null;
@@ -478,7 +537,10 @@ export function safeResourceUrl(value, kind = "img") {
     url.length <= 220000
   )
     return true;
-  if (kind === "css" && /^data:image\/(?:png|jpe?g|gif|webp);base64,/i.test(url))
+  if (
+    kind === "css" &&
+    /^data:image\/(?:png|jpe?g|gif|webp);base64,/i.test(url)
+  )
     return true;
   return false;
 }
@@ -513,8 +575,9 @@ function safeSize(value) {
 }
 
 function isTransparent(value) {
-  return !value || /^(transparent|rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\))$/i.test(
-    value,
+  return (
+    !value ||
+    /^(transparent|rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\))$/i.test(value)
   );
 }
 
@@ -582,7 +645,10 @@ function sanitizeAttributes(name, attribs, children, parentStyle) {
     output.lang = raw.lang;
   if (raw.dir && /^(ltr|rtl|auto)$/i.test(raw.dir))
     output.dir = raw.dir.toLowerCase();
-  if (raw.align && /^(left|right|center|justify|middle|top|bottom)$/i.test(raw.align))
+  if (
+    raw.align &&
+    /^(left|right|center|justify|middle|top|bottom)$/i.test(raw.align)
+  )
     output.align = raw.align.toLowerCase();
   if (raw.valign && /^(top|middle|bottom|baseline)$/i.test(raw.valign))
     output.valign = raw.valign.toLowerCase();
@@ -624,7 +690,8 @@ function sanitizeAttributes(name, attribs, children, parentStyle) {
   if (name === "font") {
     const color = safeColor(raw.color);
     if (color) output.color = color;
-    if (raw.face) output.face = String(raw.face).replace(/["<>]/g, "").slice(0, 80);
+    if (raw.face)
+      output.face = String(raw.face).replace(/["<>]/g, "").slice(0, 80);
     if (raw.size && /^[+-]?\d$/.test(raw.size)) output.size = raw.size;
   }
   if (name === "table" || name === "td" || name === "th") {
@@ -641,7 +708,11 @@ function sanitizeAttributes(name, attribs, children, parentStyle) {
       output.background = normalizeUrl(raw.background);
     if (raw.nowrap != null && raw.nowrap !== "false") output.nowrap = "nowrap";
   }
-  if ((name === "ol" || name === "li") && raw.start && /^\d{1,5}$/.test(raw.start))
+  if (
+    (name === "ol" || name === "li") &&
+    raw.start &&
+    /^\d{1,5}$/.test(raw.start)
+  )
     output.start = raw.start;
   if (name === "ol" || name === "ul" || name === "li") {
     if (raw.type && /^[1aAiI]$/.test(raw.type)) output.type = raw.type;
@@ -658,7 +729,9 @@ function parentContext(name, attribs, previous = {}) {
     bgcolor: attribs.bgcolor || previous.bgcolor,
     background: style.background || attribs.bgcolor || previous.background,
     "background-color":
-      style["background-color"] || attribs.bgcolor || previous["background-color"],
+      style["background-color"] ||
+      attribs.bgcolor ||
+      previous["background-color"],
   };
 }
 
@@ -694,7 +767,12 @@ function sanitizeNode(node, parentStyle) {
     if (name === "button") {
       node.name = "span";
       node.attribs = {
-        ...sanitizeAttributes("span", node.attribs || {}, node.children, parentStyle),
+        ...sanitizeAttributes(
+          "span",
+          node.attribs || {},
+          node.children,
+          parentStyle,
+        ),
         class: ["email-button-fallback", safeTokens(node.attribs?.class)]
           .filter(Boolean)
           .join(" "),
@@ -707,9 +785,13 @@ function sanitizeNode(node, parentStyle) {
     }
     return [];
   }
-  if (name.includes(":")) return sanitizeNodes(node.children || [], parentStyle);
+  if (name.includes(":"))
+    return sanitizeNodes(node.children || [], parentStyle);
   if (name === "html")
-    return sanitizeNodes(node.children || [], parentContext(name, node.attribs || {}, parentStyle));
+    return sanitizeNodes(
+      node.children || [],
+      parentContext(name, node.attribs || {}, parentStyle),
+    );
   if (name === "body") {
     const children = sanitizeNodes(
       node.children || [],
@@ -767,7 +849,12 @@ function sanitizeNode(node, parentStyle) {
   }
   if (name === "img" && !safeResourceUrl(node.attribs?.src, "img")) return [];
   node.name = name;
-  node.attribs = sanitizeAttributes(name, node.attribs || {}, children, parentStyle);
+  node.attribs = sanitizeAttributes(
+    name,
+    node.attribs || {},
+    children,
+    parentStyle,
+  );
   if (name === "a" && !node.attribs.href) return children;
   node.children = children;
   return [node];
@@ -775,14 +862,16 @@ function sanitizeNode(node, parentStyle) {
 
 function sanitizeNodes(nodes, parentStyle) {
   const output = [];
-  for (const node of nodes || []) output.push(...sanitizeNode(node, parentStyle));
+  for (const node of nodes || [])
+    output.push(...sanitizeNode(node, parentStyle));
   return output;
 }
 
 export function sanitizeEmailHtml(html) {
   const raw = String(html || "");
   if (!raw.trim()) return "";
-  if (Buffer.byteLength(raw) > 200000) return sanitizeEmailHtml(raw.slice(0, 180000));
+  if (Buffer.byteLength(raw) > 200000)
+    return sanitizeEmailHtml(raw.slice(0, 180000));
   const document = parseDocument(raw, { decodeEntities: true });
   const children = sanitizeNodes(document.children, {});
   return render(children, { encodeEntities: "utf8" }).trim();

@@ -1,4 +1,4 @@
-import { requireAuth } from "../auth.js";
+import { requireAuth, renewSessionToken } from "../auth.js";
 
 function setCors(res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -16,5 +16,12 @@ export default async function handler(req, res) {
   if (!session) {
     return res.status(401).json({ error: "Unauthorized. Please log in." });
   }
-  return res.status(200).json({ ok: true, user: session });
+  // Hand back a fresh token once the current one is past half its life, so an
+  // active user's session rolls forward instead of expiring on a fixed date.
+  const token = renewSessionToken(session);
+  return res.status(200).json({
+    ok: true,
+    user: { email: session.email, senders: session.senders },
+    ...(token ? { token } : {}),
+  });
 }

@@ -30,32 +30,61 @@ function icon(name) {
   svg.append(use);
   return svg;
 }
-const token = () => sessionStorage.getItem("achswap_token") || "";
-// Migrate the existing login once; keep subsequent sessions scoped to this tab.
-if (!token() && localStorage.getItem("achswap_token")) {
-  sessionStorage.setItem(
-    "achswap_token",
-    localStorage.getItem("achswap_token"),
-  );
-  localStorage.removeItem("achswap_token");
+// The session lives in localStorage so every tab and window of this browser
+// shares one login. sessionStorage is still read once, to carry over anyone
+// who was signed in when it was the store.
+const TOKEN_KEY = "achswap_token";
+const token = () =>
+  localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || "";
+function saveToken(value) {
+  localStorage.setItem(TOKEN_KEY, value);
+  sessionStorage.removeItem(TOKEN_KEY);
 }
+function clearToken() {
+  localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(TOKEN_KEY);
+}
+if (!localStorage.getItem(TOKEN_KEY) && sessionStorage.getItem(TOKEN_KEY))
+  saveToken(sessionStorage.getItem(TOKEN_KEY));
+// Keep other tabs in step: signing out in one signs out the rest, and signing
+// in brings an idle login screen straight into the mailbox.
+window.addEventListener("storage", (event) => {
+  if (event.key !== TOKEN_KEY || event.storageArea !== localStorage) return;
+  if (!event.newValue && state.user) logout();
+  else if (event.newValue && !state.user) bootstrap();
+});
 async function api(path, body) {
-  const response = await fetch(`/api/${path}`, {
-    method: body ? "POST" : "GET",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token()}`,
-    },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
-  const data = await response.json();
+  let response;
+  try {
+    response = await fetch(`/api/${path}`, {
+      method: body ? "POST" : "GET",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token()}`,
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch {
+    throw new Error("Could not reach the mailbox. Check your connection.");
+  }
+  // Gateways and proxies answer with HTML, so never assume the body is JSON.
+  const raw = await response.text().catch(() => "");
+  let data = {};
+  try {
+    data = raw ? JSON.parse(raw) : {};
+  } catch {
+    data = {};
+  }
   if (response.status === 401) {
     logout();
     throw new Error("Your session expired. Please sign in again.");
   }
   if (!response.ok)
     throw Object.assign(
-      new Error(data.error || "Something went wrong. Please try again."),
+      new Error(
+        data.error ||
+          `Something went wrong (${response.status}). Please try again.`,
+      ),
       { status: response.status },
     );
   return data;
@@ -76,19 +105,26 @@ function initials(value) {
 }
 function time(value, long = false) {
   const date = new Date(value);
+  if (Number.isNaN(date.valueOf())) return "";
+  // Year only when it is not this one, so mail from past years is not
+  // mistaken for something that arrived this week.
+  const year =
+    date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" };
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    ...year,
+    ...(long ? { hour: "numeric", minute: "2-digit" } : {}),
+  }).format(date);
+}
+function fullTime(value) {
+  const date = new Date(value);
   return Number.isNaN(date.valueOf())
     ? ""
-    : new Intl.DateTimeFormat(
-        undefined,
-        long
-          ? {
-              month: "short",
-              day: "numeric",
-              hour: "numeric",
-              minute: "2-digit",
-            }
-          : { month: "short", day: "numeric" },
-      ).format(date);
+    : new Intl.DateTimeFormat(undefined, {
+        dateStyle: "full",
+        timeStyle: "short",
+      }).format(date);
 }
 function inboxName(type) {
   return (
@@ -108,7 +144,9 @@ function addressText(list) {
     .join(", ");
 }
 function editorText(node) {
-  return String(node?.innerText || "").replace(/\u00a0/g, " ").trim();
+  return String(node?.innerText || "")
+    .replace(/\u00a0/g, " ")
+    .trim();
 }
 function editorHtml(node) {
   return String(node?.innerHTML || "").trim();
@@ -191,7 +229,11 @@ function bindEditor(editor) {
     const safe = html
       ? window.EmailRender.sanitizeEmailHtml(html)
       : window.EmailRender.textToHtml(text);
-    document.execCommand("insertHTML", false, safe || window.EmailRender.escapeHtml(text));
+    document.execCommand(
+      "insertHTML",
+      false,
+      safe || window.EmailRender.escapeHtml(text),
+    );
     setEditorEmpty(editor);
   });
 }
@@ -212,13 +254,15 @@ function showCopyRow(button, row, value) {
   row.hidden = !has;
   button.setAttribute("aria-pressed", String(has));
 }
-function renderHtml(host, html) {
+// `theme` lets incoming mail that renders inline take the mailbox palette.
+// The compose preview leaves it off so it shows what the recipient will get.
+function renderHtml(host, html, options) {
   host.classList.add("email-frame");
   host.replaceChildren();
-  window.EmailRender.renderEmail(host, html);
+  window.EmailRender.renderEmail(host, html, options);
 }
 function logout() {
-  sessionStorage.removeItem("achswap_token");
+  clearToken();
   state.user = null;
   state.thread = null;
   state.replyDraft = null;
@@ -283,7 +327,7 @@ $("#login-form").addEventListener("submit", async (event) => {
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Unable to sign in.");
-    sessionStorage.setItem("achswap_token", data.token);
+    saveToken(data.token);
     form.elements.password.value = "";
     await enter(data.user);
   } catch (error) {
@@ -424,7 +468,9 @@ function readerEmpty() {
   $("#reader").replaceChildren(empty);
 }
 function leaveDraft() {
-  return !state.replyDraft?.dirty || window.confirm("Discard your unsent reply?");
+  return (
+    !state.replyDraft?.dirty || window.confirm("Discard your unsent reply?")
+  );
 }
 for (const button of document.querySelectorAll("[data-inbox]"))
   button.addEventListener("click", () => {
@@ -479,8 +525,8 @@ async function openThread(id, older = false) {
     renderList();
     $(".mail-layout").classList.add("reading");
     if (newSelection) {
-      $("#reader").scrollTop = 0;
       $("#reader").focus({ preventScroll: true });
+      scrollToNewest();
     }
     await api("read", {
       messageIds: data.messages
@@ -491,6 +537,86 @@ async function openThread(id, older = false) {
   } catch (error) {
     notify(error.message);
   }
+}
+function foldToggle(host, label, reveal) {
+  const button = el("button", "quote-toggle");
+  button.type = "button";
+  button.setAttribute("aria-expanded", "false");
+  const text = el("span", "", `Show ${label}`);
+  button.append(el("span", "quote-dots", "•••"), text);
+  button.addEventListener("click", () => {
+    const open = host.hidden;
+    if (open) reveal();
+    host.hidden = !open;
+    button.classList.toggle("is-open", open);
+    button.setAttribute("aria-expanded", String(open));
+    text.textContent = `${open ? "Hide" : "Show"} ${label}`;
+  });
+  return button;
+}
+// Renders one message body. The history the sender quoted is folded away so
+// what they actually wrote is the only thing on screen -- it reads the same
+// whether they typed above the quote or below it.
+function renderMessageBody(card, message) {
+  const designed =
+    message.html_body && window.EmailRender.looksDesigned(message.html_body);
+  const body = el("div", "message-body");
+  const quote = el("div", "message-quote");
+  quote.hidden = true;
+  let quoted = "";
+  let reveal = () => {};
+  if (designed) {
+    const split = window.EmailRender.splitQuotedHtml(message.html_body);
+    quoted = split.quoted;
+    body.classList.add("is-html", "is-designed");
+    quote.classList.add("message-frame");
+    renderHtml(body, split.body, { theme: true });
+    reveal = () => {
+      if (quote.dataset.rendered) return;
+      quote.dataset.rendered = "1";
+      renderHtml(quote, quoted, { theme: true });
+    };
+  } else {
+    const split = window.EmailRender.splitQuotedText(
+      message.text_body || message.display_text || "",
+    );
+    quoted = split.quoted;
+    body.textContent = split.body || "(No text content)";
+    quote.textContent = quoted;
+  }
+  card.append(body);
+  if (quoted) card.append(foldToggle(quote, "quoted text", reveal), quote);
+  // Text was shown instead of the sender's HTML. Offer the original only when
+  // that HTML carries formatting the text version could not keep.
+  if (!designed && window.EmailRender.htmlAddsFormatting(message.html_body)) {
+    const original = el("div", "message-original message-frame");
+    original.hidden = true;
+    card.append(
+      foldToggle(original, "original formatting", () => {
+        if (original.dataset.rendered) return;
+        original.dataset.rendered = "1";
+        renderHtml(original, message.html_body, { theme: true });
+      }),
+      original,
+    );
+  }
+}
+// Open a thread on the first message this reader has not seen, falling back to
+// the newest, instead of the top of a long history.
+function scrollToNewest() {
+  const reader = $("#reader");
+  const cards = [...reader.querySelectorAll(".message-card")];
+  const target = cards.find((card) => card.dataset.new) || cards.at(-1);
+  // Nothing to skip past when the target is already the top of the thread --
+  // scrolling there would only hide the subject header.
+  if (!target || target === cards[0]) {
+    reader.scrollTop = 0;
+    return;
+  }
+  reader.scrollTop +=
+    target.getBoundingClientRect().top -
+    reader.getBoundingClientRect().top -
+    12;
 }
 function renderThread() {
   const reader = $("#reader");
@@ -522,16 +648,20 @@ function renderThread() {
     body.append(older);
   }
   for (const message of state.messages) {
-    const card = el("article", "message-card");
+    const card = el(
+      "article",
+      `message-card ${message.direction}${message.unread ? " is-new" : ""}`,
+    );
+    if (message.unread) card.dataset.new = "1";
     const meta = el("div", "message-meta");
     const sender = el("div");
-    sender.append(
-      el(
-        "strong",
-        "",
-        message.from_name || message.from_email || "Unknown sender",
-      ),
+    const name = el(
+      "strong",
+      "",
+      message.from_name || message.from_email || "Unknown sender",
     );
+    sender.append(name);
+    if (message.unread) sender.append(el("span", "pill-new", "New"));
     sender.append(
       el(
         "div",
@@ -548,23 +678,16 @@ function renderThread() {
           .join("\n"),
       ),
     );
+    const stamp = el("time", "", time(message.received_at, true));
+    stamp.dateTime = message.received_at || "";
+    stamp.title = fullTime(message.received_at);
     meta.append(
       el("span", "avatar", initials(message.from_name || message.from_email)),
       sender,
-      el("time", "", time(message.received_at, true)),
+      stamp,
     );
     card.append(meta);
-    const designed =
-      message.html_body && window.EmailRender.looksDesigned(message.html_body);
-    const bodyEl = el(
-      "div",
-      designed ? "message-body is-html is-designed" : "message-body",
-    );
-    if (designed) renderHtml(bodyEl, message.html_body);
-    else
-      bodyEl.textContent =
-        message.text_body || message.display_text || "(No text content)";
-    card.append(bodyEl);
+    renderMessageBody(card, message);
     if (message.direction === "outbound")
       card.append(
         el(
@@ -988,7 +1111,9 @@ $("#compose-form").addEventListener("submit", async (event) => {
         html,
       };
     }
-    form.querySelectorAll("input,select").forEach((node) => (node.disabled = true));
+    form
+      .querySelectorAll("input,select")
+      .forEach((node) => (node.disabled = true));
     const result = await api("send", request.payload);
     state.composeRequest = null;
     resetComposer();
@@ -1017,10 +1142,16 @@ window.addEventListener("beforeunload", (event) => {
     event.returnValue = "";
   }
 });
-if (token())
-  api("me")
-    .then((data) => enter(data.user))
-    .catch((error) => {
-      logout();
-      $("#login-error").textContent = error.message;
-    });
+async function bootstrap() {
+  if (!token()) return;
+  try {
+    const data = await api("me");
+    if (data.token) saveToken(data.token);
+    await enter(data.user);
+  } catch (error) {
+    // api() already signs out on 401. Anything else is transient, so keep the
+    // session and let a reload retry instead of forcing a fresh login.
+    $("#login-error").textContent = error.message;
+  }
+}
+bootstrap();

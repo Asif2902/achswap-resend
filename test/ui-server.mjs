@@ -26,7 +26,7 @@ globalThis.fetch = async (input, init) => {
 };
 const { getDatabase } = await import("../db.js");
 const { migrate } = await import("../scripts/migrate.mjs");
-const { seed } = await import("./fixtures.js");
+const { seed, seedReply } = await import("./fixtures.js");
 const db = getDatabase();
 await migrate(db);
 await seed(
@@ -87,14 +87,27 @@ await seed(db, "support@achswap.app", "html", "An HTML message", {
   date: "2026-08-31T09:00:00Z",
 });
 await seed(db, "support@achswap.app", "team", "Team thread", {
-  to: [
-    { address: "support@achswap.app" },
-    { address: "other@example.net" },
-  ],
+  to: [{ address: "support@achswap.app" }, { address: "other@example.net" }],
   cc: [{ address: "cc@example.net" }],
   replyTo: [{ address: "jane@example.net" }],
   text: "Please include everyone on the reply.",
   date: "2026-08-30T09:00:00Z",
+});
+// A real-shaped Gmail reply: new text on top, the whole history quoted below,
+// and an open-tracking pixel as its only "design".
+await seed(db, "support@achswap.app", "badge", "Following up on the badge", {
+  fromEmail: "austin@example.net",
+  fromName: "Austin Newkirk",
+  text: "Hi team,\n\nCould you check the badge on our profiles?\n\nThanks,\nAustin",
+  date: "2026-09-10T09:00:00Z",
+});
+await seedReply(db, "support@achswap.app", "badge", "badge-reply", {
+  fromEmail: "austin@example.net",
+  fromName: "Austin Newkirk",
+  subject: "Re: Following up on the badge",
+  text: "Those badges are live now.\n\nThanks,\nAustin\n\nOn Thu, Sep 10, 2026 at 9:00 AM Austin Newkirk <austin@example.net>\nwrote:\n\n> Hi team,\n>\n> Could you check the badge on our profiles?\n>\n> Thanks,\n> Austin\n",
+  html: `<div dir="ltr">Those badges are live now.<br><br>Thanks,<br>Austin<img src="https://cdn.example/pixel.png" width="1" height="1"></div><br><div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">On Thu, Sep 10, 2026 at 9:00 AM Austin Newkirk &lt;austin@example.net&gt; wrote:<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex">Hi team,<br>Could you check the badge on our profiles?</blockquote></div>`,
+  date: "2026-09-10T10:00:00Z",
 });
 const { app } = await import("../app.js");
 app.listen(3031, "127.0.0.1", () =>

@@ -1,6 +1,10 @@
 import { EMAIL_DOMAIN, getAllowedSendersForUser } from "./auth.js";
 import { convert } from "html-to-text";
-import { sanitizeEmailHtml, stripPreview } from "./email-html.js";
+import {
+  sanitizeEmailHtml,
+  stripPreview,
+  stripQuotedTail,
+} from "./email-html.js";
 export class MailError extends Error {
   constructor(status, message) {
     super(message);
@@ -119,7 +123,7 @@ export async function listConversations(db, user, query = {}) {
   }
   const rows = (
     await db.execute({
-      sql: `SELECT c.*, m.from_email, m.from_name, substr(coalesce(nullif(m.text_body,''), m.html_body),1,400) AS preview,
+      sql: `SELECT c.*, m.from_email, m.from_name, substr(coalesce(nullif(m.text_body,''), m.html_body),1,4000) AS preview,
     (SELECT count(*) FROM messages n WHERE n.conversation_id=c.id) AS message_count,
     (SELECT count(*) FROM messages n WHERE n.conversation_id=c.id AND n.direction='inbound' AND NOT EXISTS
       (SELECT 1 FROM message_reads r WHERE r.message_fk=n.id AND r.user_email=?)) AS unread_count
@@ -130,7 +134,7 @@ export async function listConversations(db, user, query = {}) {
   ).rows;
   const items = rows.slice(0, 30).map((row) => ({
     ...row,
-    preview: stripPreview(row.preview),
+    preview: stripPreview(stripQuotedTail(row.preview)),
   }));
   const counts = (
     await db.execute({
@@ -154,7 +158,7 @@ export async function listConversations(db, user, query = {}) {
 }
 export async function getConversation(db, user, id, before) {
   const thread = await conversation(db, user, id);
-  const args = [id];
+  const args = [user.email, id];
   let clause = "";
   if (before) {
     const anchor = (
@@ -164,12 +168,16 @@ export async function getConversation(db, user, id, before) {
       })
     ).rows[0];
     if (!anchor) throw new MailError(400, "Invalid message cursor.");
-    clause = " AND (received_at < ? OR (received_at = ? AND id < ?))";
+    clause = " AND (m.received_at < ? OR (m.received_at = ? AND m.id < ?))";
     args.push(anchor.received_at, anchor.received_at, anchor.id);
   }
+  // `unread` is per reader, so the thread view can mark which messages are new
+  // to this user before the open marks them read.
   const rows = (
     await db.execute({
-      sql: `SELECT * FROM messages WHERE conversation_id=?${clause} ORDER BY received_at DESC,id DESC LIMIT 51`,
+      sql: `SELECT m.*, (m.direction='inbound' AND NOT EXISTS
+      (SELECT 1 FROM message_reads r WHERE r.message_fk=m.id AND r.user_email=?)) AS unread
+      FROM messages m WHERE m.conversation_id=?${clause} ORDER BY m.received_at DESC,m.id DESC LIMIT 51`,
       args,
     })
   ).rows;
@@ -211,6 +219,7 @@ export async function getConversation(db, user, id, before) {
         html_body: html || undefined,
         display_text: displayText,
         received_at: row.received_at,
+        unread: Boolean(Number(row.unread)),
         delivery_status: row.delivery_status,
         message_id: row.message_id,
         created_by: row.created_by,

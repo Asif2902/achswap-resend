@@ -606,6 +606,10 @@ p {
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  /* Hanging indent that lines message content up under the sender name.
+     Narrow layouts drop it to zero. */
+  --indent: 48px;
   box-sizing: border-box;
   overflow-x: hidden;
 }
@@ -618,12 +622,89 @@ p {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
+/* Each message is its own card so a long thread reads as separate messages
+   rather than one continuous wall of text. */
 .message-card {
-  padding: 28px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  position: relative;
 }
-.message-card:first-child {
-  padding-top: 0;
+.message-card.outbound {
+  background: var(--selected);
+  border-color: #1b3f6d;
+}
+.message-card.is-new {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 0 var(--accent);
+}
+.pill-new {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #06162c;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+/* The quoted history every reply drags along, folded away by default. */
+.quote-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0 var(--indent);
+  padding: 6px 0;
+  min-height: 36px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.quote-toggle:hover {
+  color: var(--text);
+}
+.quote-dots {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: var(--hover);
+  border: 1px solid var(--line);
+  font-size: 0.75rem;
+  line-height: 1;
+  letter-spacing: 1px;
+}
+.quote-toggle.is-open .quote-dots {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #06162c;
+}
+.message-quote,
+.message-original {
+  margin: 10px 0 4px var(--indent);
+  min-width: 0;
+  max-width: calc(100% - var(--indent));
+  overflow-wrap: anywhere;
+}
+.message-quote {
+  white-space: pre-wrap;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.7;
+}
+.message-frame {
+  white-space: normal;
+  padding-left: 0;
+  border-left: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-x: auto;
 }
 .message-meta {
   display: grid;
@@ -660,7 +741,8 @@ p {
   font-size: 1rem;
   line-height: 1.8;
   color: var(--text);
-  margin: 24px 0 14px 48px;
+  margin: 18px 0 14px var(--indent);
+  max-width: calc(100% - var(--indent));
 }
 .message-body.is-html.is-designed {
   white-space: normal;
@@ -671,7 +753,7 @@ p {
   padding: 0;
   margin-top: 20px;
   min-width: 0;
-  max-width: 100%;
+  max-width: calc(100% - var(--indent));
   overflow-x: auto;
 }
 .email-frame {
@@ -679,6 +761,48 @@ p {
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
+}
+/* Mail without its own layout renders inline and takes the mailbox palette. */
+.email-simple {
+  font-size: 1rem;
+  line-height: 1.8;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.email-simple :where(p, div, ul, ol, pre, table) {
+  max-width: 100%;
+}
+.email-simple :where(p, ul, ol, pre, blockquote) {
+  margin: 0 0 12px;
+}
+.email-simple :where(ul, ol) {
+  padding-left: 22px;
+}
+.email-simple a {
+  color: var(--accent);
+}
+.email-simple img {
+  max-width: 100%;
+  height: auto;
+}
+.email-simple blockquote {
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+}
+.email-simple hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 14px 0;
+}
+.email-simple pre {
+  white-space: pre-wrap;
+}
+.email-frame.is-simple {
+  white-space: normal;
+}
+.message-frame.is-simple {
+  padding: 12px 14px;
 }
 .email-iframe {
   width: 100%;
@@ -690,7 +814,7 @@ p {
 .message-status {
   font-size: 0.75rem;
   color: var(--muted);
-  margin: 0 0 8px 48px;
+  margin: 0 0 8px var(--indent);
 }
 .message-status.pending {
   color: #e2b66f;
@@ -698,7 +822,7 @@ p {
 .message-actions {
   display: flex;
   gap: 10px;
-  margin: 8px 0 0 48px;
+  margin: 8px 0 0 var(--indent);
 }
 .text-button {
   font-size: 0.875rem;
@@ -725,7 +849,7 @@ p {
   gap: 10px;
   align-items: center;
   font-size: 0.875rem;
-  margin: 12px 0 12px 48px;
+  margin: 12px 0 12px var(--indent);
   overflow-wrap: anywhere;
   background: var(--achswap-bg);
 }
@@ -1155,11 +1279,8 @@ dialog footer {
     padding: 0;
     margin-top: -6px;
   }
-  .message-body,
-  .message-actions,
-  .message-status,
-  .attachment {
-    margin-left: 0;
+  .thread-body {
+    --indent: 0px;
   }
 }
 @media (max-width: 960px) {
@@ -1310,11 +1431,8 @@ dialog footer {
     padding: 0;
     margin-top: -5px;
   }
-  .message-body,
-  .message-actions,
-  .message-status,
-  .attachment {
-    margin-left: 0;
+  .thread-body {
+    --indent: 0px;
   }
   .message-body {
     margin-top: 20px;

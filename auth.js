@@ -42,7 +42,9 @@ function hasSupportAccess(entry) {
   if (!entry || typeof entry !== "object") return true;
   if (entry.allowSupport === false || entry.support === false) return false;
   if (Array.isArray(entry.inboxes))
-    return entry.inboxes.map((v) => String(v).toLowerCase()).includes("support");
+    return entry.inboxes
+      .map((v) => String(v).toLowerCase())
+      .includes("support");
   return true;
 }
 
@@ -69,12 +71,7 @@ export function getUsers() {
       return [];
     }
   }
-  const legacy = (
-    emailEnv,
-    emailDefault,
-    passEnv,
-    allowSupport = true,
-  ) => ({
+  const legacy = (emailEnv, emailDefault, passEnv, allowSupport = true) => ({
     email: (process.env[emailEnv] || emailDefault).trim().toLowerCase(),
     pass: unquote(process.env[passEnv] || ""),
     allowSupport,
@@ -112,9 +109,10 @@ export function getAllowedSendersForUser(email) {
   // Shared addresses + own personal address only.
   // Asif can use support/admin/asif@ but never sukanto@/hossain@, etc.
   // Support-restricted members (koushik@/rollins@) get admin + personal only.
-  const senders = user.allowSupport === false
-    ? [`admin@${EMAIL_DOMAIN}`]
-    : [...DEFAULT_SENDERS];
+  const senders =
+    user.allowSupport === false
+      ? [`admin@${EMAIL_DOMAIN}`]
+      : [...DEFAULT_SENDERS];
   if (!senders.includes(norm)) senders.push(norm);
   return senders;
 }
@@ -139,7 +137,16 @@ export function verifyCredentials(email, password) {
 // ---- Stateless signed session token (works on Vercel serverless) ----
 // Format: base64url(payload) + "." + base64url(signature)
 // payload = JSON { email, exp } ; signature = HMAC-SHA256(payload, AUTH_SECRET)
-const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+export const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+// Past the halfway mark a live session is handed a fresh token, so anyone who
+// keeps using the mailbox is never signed out mid-week.
+export const TOKEN_RENEW_AFTER_MS = TOKEN_TTL_MS / 2;
+
+export function renewSessionToken(session) {
+  if (!session?.email || !session.exp) return null;
+  if (session.exp - Date.now() > TOKEN_RENEW_AFTER_MS) return null;
+  return createSessionToken(session.email);
+}
 
 export function createSessionToken(email) {
   const secret = getAuthSecret();
@@ -174,7 +181,11 @@ export function verifySessionToken(token) {
     const email = String(payload.email).trim().toLowerCase();
     // Token is only valid if the user still exists in env.
     if (!getUsers().some((u) => u.email === email)) return null;
-    return { email, senders: getAllowedSendersForUser(email) };
+    return {
+      email,
+      senders: getAllowedSendersForUser(email),
+      exp: payload.exp,
+    };
   } catch {
     return null;
   }

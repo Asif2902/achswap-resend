@@ -191,15 +191,34 @@
     html, body { margin: 0; padding: 0; }
     img { max-width: 100%; }
   `;
+  // "Designed" means the message carries its own layout and must render
+  // untouched in a frame. Images alone do not qualify: most replies from
+  // Gmail/Outlook carry only a tracking pixel or a signature logo, and
+  // framing those shows a white page of light-theme text inside a dark
+  // mailbox. Those read far better as themed text.
   function looksDesigned(html) {
     const raw = String(html || "");
     return (
       /<table\b/i.test(raw) ||
       /<(?:td|th|tr)\b/i.test(raw) ||
       /\bbgcolor\s*=/i.test(raw) ||
-      /<style[\s>]/i.test(raw) ||
-      /<img\b/i.test(raw)
+      /<style[\s>]/i.test(raw)
     );
+  }
+  // Open-tracking and layout spacer images. Dropping them keeps senders from
+  // logging every read and stops 1px images from forcing a frame.
+  function isTrackingPixel(node) {
+    const tiny = (w, h) => w >= 0 && w <= 3 && h >= 0 && h <= 3;
+    if (
+      tiny(
+        parseFloat(node.getAttribute("width")),
+        parseFloat(node.getAttribute("height")),
+      )
+    )
+      return true;
+    const style = parseStyle(node.getAttribute("style"));
+    if (tiny(parseFloat(style.width), parseFloat(style.height))) return true;
+    return /display\s*:\s*none/i.test(node.getAttribute("style") || "");
   }
   function hasOwnBackground(html) {
     const raw = String(html || "");
@@ -228,7 +247,10 @@
   function safeHref(value) {
     const href = normalizeUrl(value);
     if (!href || href.length > 2000) return null;
-    if (/^(https?:|mailto:)/i.test(href) && !/^https?:\/\/javascript\b/i.test(href))
+    if (
+      /^(https?:|mailto:)/i.test(href) &&
+      !/^https?:\/\/javascript\b/i.test(href)
+    )
       return href;
     if (href.startsWith("#") && /^#[A-Za-z][\w:-]*$/.test(href)) return href;
     return null;
@@ -244,7 +266,10 @@
       /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i.test(url)
     )
       return true;
-    if (kind === "css" && /^data:image\/(?:png|jpe?g|gif|webp);base64,/i.test(url))
+    if (
+      kind === "css" &&
+      /^data:image\/(?:png|jpe?g|gif|webp);base64,/i.test(url)
+    )
       return true;
     return false;
   }
@@ -366,7 +391,9 @@
     );
     if (
       elements.length &&
-      elements.every((node) => node.tagName === "IMG" || node.tagName === "BR") &&
+      elements.every(
+        (node) => node.tagName === "IMG" || node.tagName === "BR",
+      ) &&
       elements.some((node) => node.tagName === "IMG") &&
       !hasText
     )
@@ -390,9 +417,13 @@
       style["padding-right"] ||
       style["padding-bottom"];
     const boxed = /inline-block|block|inline-flex|flex/.test(display);
-    if (!isTransparent(background) && (boxed || padding || style["border-radius"]))
+    if (
+      !isTransparent(background) &&
+      (boxed || padding || style["border-radius"])
+    )
       return "button";
-    if (parent?.getAttribute?.("bgcolor") && (boxed || padding)) return "button";
+    if (parent?.getAttribute?.("bgcolor") && (boxed || padding))
+      return "button";
     return "link";
   }
 
@@ -500,7 +531,7 @@
       }
       if (nextTag === "IMG") {
         const src = normalizeUrl(copy.getAttribute("src"));
-        if (!safeResourceUrl(src, "img")) continue;
+        if (!safeResourceUrl(src, "img") || isTrackingPixel(copy)) continue;
         copy.setAttribute("src", src);
         copy.setAttribute("referrerpolicy", "no-referrer");
         copy.setAttribute("loading", "lazy");
@@ -568,7 +599,32 @@
     }
   }
 
-  function renderEmail(host, html) {
+  // The mailbox paints its own dark surface, so an author's text and
+  // background colors -- picked for a white page -- cannot come with them.
+  // Framed mail keeps its colors; mail rendered inline is themed instead.
+  const THEMED_AWAY = new Set([
+    "color",
+    "background",
+    "background-color",
+    "background-image",
+  ]);
+  function applyTheme(root) {
+    for (const node of root.querySelectorAll("style")) node.remove();
+    for (const node of root.querySelectorAll("[bgcolor]"))
+      node.removeAttribute("bgcolor");
+    for (const node of root.querySelectorAll("font[color]"))
+      node.removeAttribute("color");
+    for (const node of root.querySelectorAll("[style]")) {
+      const kept = Object.entries(parseStyle(node.getAttribute("style")))
+        .filter(([property]) => !THEMED_AWAY.has(property))
+        .map(([property, value]) => `${property}: ${value}`)
+        .join("; ");
+      if (kept) node.setAttribute("style", kept);
+      else node.removeAttribute("style");
+    }
+  }
+
+  function renderEmail(host, html, options = {}) {
     const safe = sanitizeEmailHtml(html);
     const designed = looksDesigned(html) || looksDesigned(safe);
     host.classList.toggle("is-designed", designed);
@@ -577,6 +633,7 @@
       const wrap = document.createElement("div");
       wrap.className = "email-simple";
       wrap.innerHTML = safe || "";
+      if (options.theme) applyTheme(wrap);
       host.replaceChildren(wrap);
       return wrap;
     }
@@ -675,7 +732,8 @@
 
   function subjectFor(subject, mode) {
     const value = String(subject || "").trim() || "(No subject)";
-    if (mode === "forward") return /^fwd:/i.test(value) ? value : `Fwd: ${value}`;
+    if (mode === "forward")
+      return /^fwd:/i.test(value) ? value : `Fwd: ${value}`;
     if (mode === "reply" || mode === "replyAll")
       return /^re:/i.test(value) ? value : `Re: ${value}`;
     return value;
@@ -708,7 +766,9 @@
       };
     }
     if (parent?.direction === "outbound") {
-      const nextTo = uniqueAddresses(to.filter((entry) => entry.address !== inbox));
+      const nextTo = uniqueAddresses(
+        to.filter((entry) => entry.address !== inbox),
+      );
       return {
         to: nextTo.length ? nextTo : uniqueAddresses(to),
         cc: uniqueAddresses(
@@ -749,7 +809,9 @@
     const when = parent?.received_at
       ? new Date(parent.received_at).toUTCString()
       : "";
-    const who = escapeHtml(parent?.from_name || parent?.from_email || "Unknown");
+    const who = escapeHtml(
+      parent?.from_name || parent?.from_email || "Unknown",
+    );
     const inner = parent?.html_body
       ? sanitizeEmailHtml(parent.html_body)
       : textToHtml(parent?.text_body || parent?.display_text || "");
@@ -765,6 +827,129 @@
       ? sanitizeEmailHtml(parent.html_body)
       : textToHtml(parent?.text_body || parent?.display_text || "");
     return `<div class="email-forward" style="margin-top:16px;padding-top:12px;border-top:1px solid #d0d7de;"><p style="color:#656d76;font-size:13px;margin:0 0 12px;">---------- Forwarded message ----------<br>From: ${escapeHtml(who)}<br>Date: ${escapeHtml(parent?.received_at || "")}<br>Subject: ${escapeHtml(parent?.subject || "")}<br>To: ${escapeHtml(to)}</p>${inner}</div>`;
+  }
+
+  // Reply quoting, per client. Each of these wraps the whole quoted history
+  // in one subtree, so lifting the subtree out leaves exactly the new text --
+  // whether the sender top-posted or bottom-posted.
+  const QUOTE_SUBTREE =
+    ".gmail_quote,.gmail_quote_container,.yahoo_quoted,.moz-cite-prefix," +
+    ".protonmail_quote,.zmail_extra,.tutanota_quote,blockquote[type=cite]," +
+    "#mail-editor-reference-message-container";
+  // Outlook instead drops a header div and leaves the quote as its siblings,
+  // so everything from the marker to the end of the message is quoted.
+  const QUOTE_TAIL = "[id^=divRplyFwdMsg],#appendonsend";
+  // "On <date> <someone> wrote:", however the client wrapped or ordered it.
+  // An "On"/"At" opener or a bracketed address is required so that an ordinary
+  // sentence ending in "wrote:" does not start a quote.
+  const ATTRIBUTION =
+    /^\s*(?:(?:on|at)\b[\s\S]{10,400}?|[\s\S]{0,200}?<[^<>@\s]+@[^<>\s]+>[\s\S]{0,40}?)\bwrote\s*:\s*$/i;
+  // A hard separator: nothing a sender writes ever follows one of these, so
+  // the rest of the message is history.
+  const DIVIDER =
+    /^\s*(?:-{2,}\s*(?:original message|forwarded message|original-nachricht)\s*-{2,}|_{10,})\s*$/i;
+  const isQuoteLead = (value) => {
+    const text = String(value || "").trim();
+    return ATTRIBUTION.test(text) || DIVIDER.test(text);
+  };
+
+  function takeTrailingQuote(container, quoted) {
+    const marker = container.querySelector(QUOTE_TAIL);
+    if (!marker || marker.parentNode !== container) return;
+    let first = marker;
+    const divider = first.previousElementSibling;
+    if (divider && divider.tagName === "HR") first = divider;
+    const tail = [];
+    for (let node = first; node; node = node.nextSibling) tail.push(node);
+    quoted.append(...tail);
+  }
+
+  // An attribution line followed by a blockquote, with no client class to go
+  // on. Common from clients that hand-roll their quoting.
+  function takeAttributedQuote(container, quoted) {
+    for (const block of [...container.querySelectorAll("blockquote")]) {
+      // Anything already inside a client's quote subtree has been lifted out.
+      if (block.parentElement?.closest(QUOTE_SUBTREE)) continue;
+      const lead = block.previousElementSibling;
+      if (!lead || !isQuoteLead(lead.textContent)) continue;
+      quoted.append(lead, block);
+    }
+  }
+
+  // Splits a message body into the text the sender just wrote and the history
+  // they quoted underneath it. Returns HTML strings; `quoted` is "" when the
+  // message carries no quote.
+  function splitQuotedHtml(html) {
+    const container = document.createElement("div");
+    container.innerHTML = sanitizeEmailHtml(html);
+    const quoted = document.createElement("div");
+    takeTrailingQuote(container, quoted);
+    const roots = [...container.querySelectorAll(QUOTE_SUBTREE)].filter(
+      (node) => !node.parentElement?.closest(QUOTE_SUBTREE),
+    );
+    for (const root of roots) {
+      const lead = root.previousElementSibling;
+      if (lead && isQuoteLead(lead.textContent)) quoted.append(lead);
+      quoted.append(root);
+    }
+    takeAttributedQuote(container, quoted);
+    // A pure forward is nothing but quote: keep it as the body.
+    if (!container.textContent.trim() && !container.querySelector("img"))
+      return { body: quoted.innerHTML, quoted: "" };
+    return { body: container.innerHTML, quoted: quoted.innerHTML };
+  }
+
+  const isQuotedLine = (line) => /^\s{0,3}>/.test(line);
+
+  // Same split for plain text. The quote starts at the first marker; it ends
+  // at the last "> " line when the sender wrote underneath the quote, and at
+  // the end of the message otherwise. Either way the text they wrote -- above
+  // the quote or below it -- is what stays in the body.
+  function splitQuotedText(text) {
+    const lines = String(text || "").split(/\r\n|\r|\n/);
+    let start = -1;
+    let divider = false;
+    for (let i = 0; i < lines.length && start < 0; i++) {
+      // Gmail wraps a long attribution over two lines; test the pair as well.
+      if (
+        isQuoteLead(lines[i]) ||
+        ATTRIBUTION.test(`${lines[i]} ${lines[i + 1] || ""}`.trim()) ||
+        isQuotedLine(lines[i])
+      )
+        start = i;
+    }
+    if (start < 0) return { body: String(text || ""), quoted: "" };
+    for (let i = start; i < lines.length && !divider; i++)
+      divider = DIVIDER.test(lines[i]);
+    let end = lines.length - 1;
+    // A "> " run that something follows is an inline reply, so the quote ends
+    // with the run. A divider means the rest of the message is history.
+    if (!divider) {
+      let lastQuoted = -1;
+      for (let i = start; i < lines.length; i++)
+        if (isQuotedLine(lines[i])) lastQuoted = i;
+      if (lastQuoted > start) end = lastQuoted;
+    }
+    const body = [...lines.slice(0, start), ...lines.slice(end + 1)]
+      .join("\n")
+      .trim();
+    if (!body) return { body: String(text || ""), quoted: "" };
+    return {
+      body,
+      quoted: lines
+        .slice(start, end + 1)
+        .join("\n")
+        .trim(),
+    };
+  }
+
+  // True when the sender's HTML holds formatting a plain-text rendering drops.
+  // Text wrapped in divs and line breaks -- what this app sends -- does not.
+  function htmlAddsFormatting(html) {
+    const safe = sanitizeEmailHtml(html);
+    return /<(?:a|img|ul|ol|table|blockquote|h[1-6]|strong|b|em|i|u|pre|code|hr|font)\b/i.test(
+      safe,
+    );
   }
 
   function parseAddressField(value) {
@@ -791,6 +976,9 @@
     buildForwardHtml,
     parseAddressField,
     looksDesigned,
+    splitQuotedHtml,
+    splitQuotedText,
+    htmlAddsFormatting,
     EMAIL_ADDRESS,
   };
 })();

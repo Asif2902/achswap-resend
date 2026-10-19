@@ -100,7 +100,9 @@ test("HTML email renders buttons, images and layout without running scripts", as
   await expect(frame.locator('a[data-email-role="button"]')).toHaveText(
     "Get started",
   );
-  await expect(frame.locator('a[data-email-role="link"]')).toContainText("docs");
+  await expect(frame.locator('a[data-email-role="link"]')).toContainText(
+    "docs",
+  );
   await expect(frame.locator("img")).toHaveAttribute(
     "src",
     "https://cdn.example/logo.png",
@@ -148,8 +150,12 @@ test("reply all prefills recipients and omits the current inbox", async ({
     "jane@example.net, other@example.net",
   );
   await expect(page.locator("#reply-cc")).toHaveValue("cc@example.net");
-  await expect(page.locator("#reply-to")).not.toHaveValue("support@achswap.app");
-  await expect(page.locator("#reply-cc")).not.toHaveValue("support@achswap.app");
+  await expect(page.locator("#reply-to")).not.toHaveValue(
+    "support@achswap.app",
+  );
+  await expect(page.locator("#reply-cc")).not.toHaveValue(
+    "support@achswap.app",
+  );
   await page.getByLabel("Reply message").fill("Looping everyone in.");
   const pending = page.waitForRequest("**/api/send");
   await page.getByRole("button", { name: "Send reply" }).click();
@@ -288,10 +294,147 @@ test("API requires auth and denies direct requests to a different personal inbox
   const result = await page.evaluate(async () => {
     const response = await fetch("/api/conversation?id=private", {
       headers: {
-        Authorization: `Bearer ${sessionStorage.getItem("achswap_token")}`,
+        Authorization: `Bearer ${localStorage.getItem("achswap_token")}`,
       },
     });
     return response.status;
   });
   expect(result).toBe(404);
+});
+test("the session is shared by every tab and survives a sign-out elsewhere", async ({
+  page,
+}) => {
+  await login(page);
+  const second = await page.context().newPage();
+  await second.goto("/");
+  await expect(second.locator("#workspace")).toBeVisible();
+  await expect(second.locator("#login")).toBeHidden();
+  await expect(second.locator("#user-email")).toHaveText("asif@achswap.app");
+  // Signing out in one tab must sign the other out too.
+  await second
+    .getByRole("button", { name: "Sign out" })
+    .filter({ visible: true })
+    .click();
+  await expect(second.locator("#login")).toBeVisible();
+  await expect(page.locator("#login")).toBeVisible();
+  await expect(page.locator("#workspace")).toBeHidden();
+  // And signing back in brings the idle tab along.
+  await second.getByLabel("Email address").fill("asif@achswap.app");
+  await second.getByLabel("Password", { exact: true }).fill("test-password");
+  await second.getByRole("button", { name: "Sign in" }).click();
+  await expect(second.locator("#workspace")).toBeVisible();
+  await expect(page.locator("#workspace")).toBeVisible();
+  await second.close();
+});
+test("a quoted reply shows only the new text, with the history folded away", async ({
+  page,
+}) => {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await login(page);
+  await page
+    .getByRole("button", { name: "Following up on the badge — Support" })
+    .click();
+  const cards = page.locator("#reader .message-card");
+  await expect(cards).toHaveCount(2);
+  // Unseen messages are called out, and the thread opens on the first of them.
+  await expect(cards.last().locator(".pill-new")).toHaveText("New");
+  const body = cards.last().locator(".message-body");
+  await expect(body).toContainText("Those badges are live now.");
+  await expect(body).not.toContainText("Could you check the badge");
+  // Nothing is lost: the quote is one click away.
+  const quote = cards.last().locator(".message-quote");
+  await expect(quote).toBeHidden();
+  await page.getByRole("button", { name: "Show quoted text" }).click();
+  await expect(quote).toBeVisible();
+  await expect(quote).toContainText("> Could you check the badge");
+  await page.getByRole("button", { name: "Hide quoted text" }).click();
+  await expect(quote).toBeHidden();
+  // A tracking pixel is not a design, so the reply is themed text and the
+  // sender's own HTML stays available behind a toggle.
+  await expect(body.locator("iframe")).toHaveCount(0);
+  const original = cards.last().locator(".message-original");
+  await page.getByRole("button", { name: "Show original formatting" }).click();
+  await expect(original).toBeVisible();
+  await expect(original).toContainText("Those badges are live now.");
+  // No layout of its own, so it renders inline in the mailbox palette rather
+  // than as a white frame -- and the tracking pixel is never requested.
+  await expect(original.locator(".email-simple")).toBeVisible();
+  await expect(original.locator("iframe")).toHaveCount(0);
+  await expect(original.locator("img")).toHaveCount(0);
+  // Reopening the thread drops the "New" flags now that they have been read.
+  await page.locator("[data-inbox=all]").click();
+  await page
+    .getByRole("button", { name: "Following up on the badge — Support" })
+    .click();
+  await expect(page.locator("#reader .pill-new")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+test("quote splitting handles every client's style of quoting", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const html = {
+    gmail: `<div dir="ltr">New text.</div><br><div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">On Thu, Sep 10, 2026 at 9:00 AM Jane &lt;j@x.net&gt; wrote:<br></div><blockquote class="gmail_quote">OLD HISTORY</blockquote></div>`,
+    gmailOld: `<div>New text.</div><div class="gmail_quote"><div class="gmail_attr">On Thu Jane wrote:</div><blockquote class="gmail_quote">OLD HISTORY</blockquote></div>`,
+    appleMail: `<div>New text.</div><div>On 10 Sep 2026, at 09:00, Jane &lt;j@x.net&gt; wrote:</div><blockquote type="cite">OLD HISTORY</blockquote>`,
+    outlook: `<div>New text.</div><hr id="stopSpelling"><div id="divRplyFwdMsg">From: Jane</div><div>OLD HISTORY</div>`,
+    bare: `<div>New text.</div><p>On Thu, Sep 10, 2026 at 9:00 AM Jane &lt;j@x.net&gt; wrote:</p><blockquote>OLD HISTORY</blockquote>`,
+    bottomPosted: `<div class="gmail_quote"><blockquote class="gmail_quote">OLD HISTORY</blockquote></div><div>New text.</div>`,
+  };
+  const split = await page.evaluate((cases) => {
+    const text = (value) => {
+      const node = document.createElement("div");
+      node.innerHTML = value;
+      return (node.textContent || "").replace(/\s+/g, " ").trim();
+    };
+    const result = {};
+    for (const [name, value] of Object.entries(cases)) {
+      const parts = window.EmailRender.splitQuotedHtml(value);
+      result[name] = { body: text(parts.body), quoted: text(parts.quoted) };
+    }
+    // A blockquote used for emphasis is not a reply quote.
+    result.emphasis = (({ body, quoted }) => ({ body: text(body), quoted }))(
+      window.EmailRender.splitQuotedHtml(
+        `<div>New text with a <blockquote>pull quote</blockquote> inside.</div>`,
+      ),
+    );
+    // A message that is nothing but quote keeps its content as the body.
+    result.pureForward = (({ body, quoted }) => ({ body: text(body), quoted }))(
+      window.EmailRender.splitQuotedHtml(
+        `<div class="gmail_quote"><blockquote class="gmail_quote">OLD HISTORY</blockquote></div>`,
+      ),
+    );
+    return result;
+  }, html);
+  for (const name of Object.keys(html)) {
+    expect(split[name].body, name).toContain("New text.");
+    expect(split[name].body, name).not.toContain("OLD HISTORY");
+    expect(split[name].quoted, name).toContain("OLD HISTORY");
+  }
+  expect(split.emphasis.body).toContain("pull quote");
+  expect(split.emphasis.quoted).toBe("");
+  expect(split.pureForward.body).toContain("OLD HISTORY");
+  expect(split.pureForward.quoted).toBe("");
+  // Plain text: top-posted, bottom-posted, and an inline reply under the quote.
+  const text = await page.evaluate(() => ({
+    top: window.EmailRender.splitQuotedText(
+      "New text.\n\nOn Thu, Sep 10, 2026 at 9:00 AM Jane <j@x.net>\nwrote:\n\n> OLD HISTORY\n> more old",
+    ),
+    inline: window.EmailRender.splitQuotedText(
+      "On Thu, Sep 10, 2026 at 9:00 AM Jane <j@x.net> wrote:\n> OLD HISTORY\n\nNew text.",
+    ),
+    divider: window.EmailRender.splitQuotedText(
+      "New text.\n--------------- Original Message ---------------\nFrom: Jane\nOLD HISTORY",
+    ),
+    none: window.EmailRender.splitQuotedText(
+      "Just a message.\n\nThanks,\nJane",
+    ),
+  }));
+  for (const name of ["top", "inline", "divider"]) {
+    expect(text[name].body, name).toBe("New text.");
+    expect(text[name].quoted, name).toContain("OLD HISTORY");
+  }
+  expect(text.none.quoted).toBe("");
+  expect(text.none.body).toContain("Just a message.");
 });

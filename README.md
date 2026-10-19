@@ -30,7 +30,7 @@ npm run migrate
 npm start
 ```
 
-Open [the local app](http://localhost:3000). Sign in using one of your configured team accounts. The frontend stores only its signed session token, in sessionStorage. Legacy localStorage sessions are moved to sessionStorage once.
+Open [the local app](http://localhost:3000). Sign in using one of your configured team accounts. The frontend stores only its signed session token, in localStorage, so every tab and window of that browser shares one login; signing out in one tab signs the others out. Tokens last 7 days and are renewed once past half their life, so an active member is not signed out mid-week.
 
 ## Database upgrade and inbound Worker
 
@@ -70,7 +70,9 @@ Set the server variables above in the existing Vercel project's environment sett
 
 Every personal read and send is authorized on the server, including direct conversation IDs, searching, read updates and retry endpoints. “All mail” means only inboxes the current member can access. Database row IDs, sender headers and search filters are not authorization.
 
-Message text is rendered with textContent. HTML-only mail is converted to text on the server; no original HTML, scripts, external images, styles, links, or tracking pixels are inserted into the page. The app sets CSP and no-store API responses. Existing stored HTML is retained in the database for possible future sanitized rendering.
+Message text is rendered with textContent. Mail that carries its own layout (tables, `bgcolor`, a `<style>` block) is sanitized on the server and again in the browser, then shown in a sandboxed frame so its design survives. Everything else — ordinary replies, including those whose only markup is a signature image or an open-tracking pixel — renders as themed text, and its sanitized HTML is one click away under **Show original formatting**. Tracking pixels and hidden images are dropped, inline renders have author colors and backgrounds stripped so the mailbox palette applies, and no scripts run in either path. The app sets CSP and no-store API responses.
+
+Each message shows only what its sender wrote: the history a reply quotes (Gmail, Apple Mail, Outlook, Proton, Zoho and plain `>` text) is folded behind **Show quoted text**, so it reads the same whether the sender wrote above the quote or below it. Nothing is discarded — when a message is nothing but a quote, or the split would leave an empty body, the whole message is shown as-is. Messages this member has not read yet are marked **New**, and opening a thread lands on the first of them.
 
 Attachment metadata is displayed. Files whose bytes were not retained say **File not retained**. R2 files say **Stored in R2**. This app does not yet expose an R2 download endpoint or attach files to outgoing messages; no public bucket links or object keys are leaked by the API.
 
