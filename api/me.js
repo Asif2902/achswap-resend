@@ -1,4 +1,6 @@
 import { requireAuth, renewSessionToken } from "../auth.js";
+import { getDatabase } from "../db.js";
+import { getUserProfile, verifyUserSession } from "../profiles.js";
 
 function setCors(res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -8,20 +10,36 @@ function setCors(res) {
 
 export default async function handler(req, res) {
   setCors(res);
+  res.setHeader("Cache-Control", "no-store");
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "GET") {
     return res.status(405).json({ error: "Method not allowed. Use GET." });
   }
-  const session = requireAuth(req);
-  if (!session) {
+  if (!requireAuth(req)) {
     return res.status(401).json({ error: "Unauthorized. Please log in." });
   }
-  // Hand back a fresh token once the current one is past half its life, so an
-  // active user's session rolls forward instead of expiring on a fixed date.
-  const token = renewSessionToken(session);
-  return res.status(200).json({
-    ok: true,
-    user: { email: session.email, senders: session.senders },
-    ...(token ? { token } : {}),
-  });
+  try {
+    const db = getDatabase();
+    const session = await verifyUserSession(db, req);
+    if (!session) {
+      return res.status(401).json({ error: "Unauthorized. Please log in." });
+    }
+    const profile = await getUserProfile(db, session.email);
+    // Hand back a fresh token once the current one is past half its life (or
+    // needs upgrading to include the ENV tag), so active sessions roll forward.
+    const token = renewSessionToken(session);
+    return res.status(200).json({
+      ok: true,
+      user: {
+        email: session.email,
+        senders: session.senders,
+        profile,
+      },
+      ...(token ? { token } : {}),
+    });
+  } catch {
+    return res
+      .status(503)
+      .json({ error: "Mailbox service is temporarily unavailable." });
+  }
 }

@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createClient } from "@libsql/client";
 import { migrate } from "../scripts/migrate.mjs";
-import { listConversations, getConversation, markRead } from "../mailbox.js";
+import {
+  listConversations,
+  getConversation,
+  markRead,
+  markUnread,
+  markConversationReadState,
+} from "../mailbox.js";
 import { prepareSend, deliver } from "../outbound.js";
 import { buildSendPayload } from "../provider.js";
 import {
@@ -12,6 +18,13 @@ import {
   createSessionToken,
   verifySessionToken,
 } from "../auth.js";
+import {
+  verifyUserLogin,
+  verifyUserSession,
+  getUserProfile,
+  updateUserProfile,
+  changeUserPassword,
+} from "../profiles.js";
 process.env.TEAM_USERS_JSON = JSON.stringify([
   { email: "asif@achswap.app", password: "local-test" },
   { email: "john@achswap.app", password: "local-test" },
@@ -300,23 +313,31 @@ test("invalid CC is rejected before send", async () => {
     { status: 400 },
   );
 });
-test("compose stores CC/BCC/HTML and the provider payload includes them", async () => {
+test("compose stores CC/BCC/HTML (space, comma, or semicolon separated) and provider payload includes them", async () => {
   const row = await prepareSend(
     db,
     asif,
     input({
-      cc: "cc@example.net, other@example.net",
-      bcc: "secret@example.net",
+      cc: "cc@example.net other@example.net; third@example.net, cc@example.net",
+      bcc: "secret@example.net hidden2@example.net",
       html: '<p>Hi <a href="https://achswap.app" style="display:inline-block;background:#003579;color:#fff;padding:12px 20px">Go</a></p>',
       message: "Hi",
     }),
   );
-  assert.equal(JSON.parse(row.cc).length, 2);
+  assert.equal(JSON.parse(row.cc).length, 3);
+  assert.equal(JSON.parse(row.bcc).length, 2);
   assert.equal(JSON.parse(row.bcc)[0].address, "secret@example.net");
   assert.match(row.html_body, /data-email-role="button"/);
   const payload = buildSendPayload(row);
-  assert.deepEqual(payload.cc, ["cc@example.net", "other@example.net"]);
-  assert.deepEqual(payload.bcc, ["secret@example.net"]);
+  assert.deepEqual(payload.cc, [
+    "cc@example.net",
+    "other@example.net",
+    "third@example.net",
+  ]);
+  assert.deepEqual(payload.bcc, [
+    "secret@example.net",
+    "hidden2@example.net",
+  ]);
   assert.match(payload.html, /Go/);
 });
 
@@ -392,5 +413,202 @@ test("pagination and literal search work without SQL interpolation", async () =>
     (await listConversations(db, asif, { q: "' OR 1=1 --" })).conversations
       .length,
     0,
+  );
+});
+
+test("profile editing persists display name, title, signature and avatar color", async () => {
+  const initial = await getUserProfile(db, asif.email);
+  assert.equal(initial.displayName, "Asif");
+  assert.equal(initial.hasCustomPassword, false);
+  const { profile } = await updateUserProfile(db, asif, {
+    displayName: "Asif Rahman",
+    title: "Operations Lead",
+    signature: "Best regards,\nAsif",
+    autoSignature: true,
+    avatarColor: "teal",
+  });
+  assert.equal(profile.displayName, "Asif Rahman");
+  assert.equal(profile.title, "Operations Lead");
+  assert.equal(profile.signature, "Best regards,\nAsif");
+  assert.equal(profile.autoSignature, true);
+  assert.equal(profile.avatarColor, "teal");
+  await assert.rejects(
+    updateUserProfile(db, asif, { avatarColor: "neon-invalid" }),
+    { status: 400 },
+  );
+});
+
+test("optional password change overrides ENV password, revokes old tokens, and resets via ENV change", async () => {
+  const originalUsers = process.env.TEAM_USERS_JSON;
+  const originalReset = process.env.PASSWORD_RESET_USERS;
+  try {
+    // 1. Before password change, ENV password works.
+    const firstLogin = await verifyUserLogin(db, asif.email, "local-test");
+    assert.ok(firstLogin);
+    assert.equal(firstLogin.passwordSource, "env");
+    const oldToken = createSessionToken(asif.email, {
+      tokenVersion: firstLogin.tokenVersion,
+    });
+    assert.ok(
+      await verifyUserSession(db, {
+        headers: { authorization: `Bearer ${oldToken}` },
+      }),
+    );
+
+    // Save a profile field to verify resets never wipe profile info.
+    await updateUserProfile(db, asif, { displayName: "Asif Custom" });
+
+    // Validation checks on changeUserPassword.
+    await assert.rejects(
+      changeUserPassword(db, asif, {
+        currentPassword: "wrong",
+        newPassword: "NewPassword#2026",
+        confirmPassword: "NewPassword#2026",
+      }),
+      { status: 400 },
+    );
+    await assert.rejects(
+      changeUserPassword(db, asif, {
+        currentPassword: "local-test",
+        newPassword: "short",
+        confirmPassword: "short",
+      }),
+      { status: 400 },
+    );
+    await assert.rejects(
+      changeUserPassword(db, asif, {
+        currentPassword: "local-test",
+        newPassword: "NewPassword#2026",
+        confirmPassword: "Different#2026",
+      }),
+      { status: 400 },
+    );
+
+    // 2. Change password -> new password works, old ENV password stops working, old token is revoked.
+    const changed = await changeUserPassword(db, asif, {
+      currentPassword: "local-test",
+      newPassword: "NewPassword#2026",
+      confirmPassword: "NewPassword#2026",
+    });
+    assert.equal(changed.profile.hasCustomPassword, true);
+    assert.equal(changed.profile.displayName, "Asif Custom");
+    assert.equal(
+      await verifyUserSession(db, {
+        headers: { authorization: `Bearer ${oldToken}` },
+      }),
+      null,
+    );
+    assert.ok(
+      await verifyUserSession(db, {
+        headers: { authorization: `Bearer ${changed.token}` },
+      }),
+    );
+    assert.equal(await verifyUserLogin(db, asif.email, "local-test"), null);
+    const customLogin = await verifyUserLogin(
+      db,
+      asif.email,
+      "NewPassword#2026",
+    );
+    assert.ok(customLogin);
+    assert.equal(customLogin.passwordSource, "custom");
+
+    // 3. Admin ENV reset Method A: changing user's password in ENV invalidates custom password & old sessions.
+    process.env.TEAM_USERS_JSON = JSON.stringify([
+      { email: "asif@achswap.app", password: "env-reset-password" },
+      { email: "john@achswap.app", password: "local-test" },
+    ]);
+    assert.equal(verifySessionToken(changed.token), null);
+    assert.equal(
+      await verifyUserLogin(db, asif.email, "NewPassword#2026"),
+      null,
+    );
+    const resetLogin = await verifyUserLogin(
+      db,
+      asif.email,
+      "env-reset-password",
+    );
+    assert.ok(resetLogin);
+    assert.equal(resetLogin.passwordSource, "env");
+    assert.equal(resetLogin.wasReset, true);
+    assert.equal(resetLogin.profile.hasCustomPassword, false);
+    assert.equal(resetLogin.profile.displayName, "Asif Custom");
+
+    // 4. Admin ENV reset Method B: PASSWORD_RESET_USERS resets custom password while keeping same ENV password.
+    const secondCustom = await changeUserPassword(db, asif, {
+      currentPassword: "env-reset-password",
+      newPassword: "SecondCustom#2026",
+      confirmPassword: "SecondCustom#2026",
+    });
+    assert.ok(
+      await verifyUserLogin(db, asif.email, "SecondCustom#2026"),
+    );
+    process.env.PASSWORD_RESET_USERS = "asif@achswap.app";
+    assert.equal(verifySessionToken(secondCustom.token), null);
+    assert.equal(
+      await verifyUserLogin(db, asif.email, "SecondCustom#2026"),
+      null,
+    );
+    const envAgain = await verifyUserLogin(
+      db,
+      asif.email,
+      "env-reset-password",
+    );
+    assert.ok(envAgain);
+    assert.equal(envAgain.wasReset, true);
+
+    // User can set a new custom password even while PASSWORD_RESET_USERS remains set.
+    await changeUserPassword(db, asif, {
+      currentPassword: "env-reset-password",
+      newPassword: "ThirdCustom#2026",
+      confirmPassword: "ThirdCustom#2026",
+    });
+    assert.ok(await verifyUserLogin(db, asif.email, "ThirdCustom#2026"));
+    assert.equal(
+      await verifyUserLogin(db, asif.email, "env-reset-password"),
+      null,
+    );
+    // Bumping version in PASSWORD_RESET_USERS resets it again.
+    process.env.PASSWORD_RESET_USERS = "asif@achswap.app:2";
+    assert.equal(
+      await verifyUserLogin(db, asif.email, "ThirdCustom#2026"),
+      null,
+    );
+    assert.ok(await verifyUserLogin(db, asif.email, "env-reset-password"));
+  } finally {
+    process.env.TEAM_USERS_JSON = originalUsers;
+    if (originalReset === undefined) delete process.env.PASSWORD_RESET_USERS;
+    else process.env.PASSWORD_RESET_USERS = originalReset;
+  }
+});
+
+test("mark unread and sender-name/recipient search work with personal isolation", async () => {
+  await seed(db, "support@achswap.app", "alice-thread", "Swap issue", {
+    fromName: "Alice Wonder",
+    fromEmail: "alice@example.net",
+  });
+  await markRead(db, asif, ["m-alice-thread"]);
+  assert.equal(
+    (await listConversations(db, asif, { view: "unread" })).conversations
+      .length,
+    0,
+  );
+  await markConversationReadState(db, asif, "alice-thread", true);
+  assert.equal(
+    (await listConversations(db, asif, { view: "unread" })).conversations
+      .length,
+    1,
+  );
+  await markRead(db, asif, ["m-alice-thread"]);
+  await markUnread(db, asif, ["m-alice-thread"]);
+  assert.equal(
+    (await listConversations(db, asif, { view: "unread" })).conversations
+      .length,
+    1,
+  );
+  // Search by sender display name works now.
+  assert.equal(
+    (await listConversations(db, asif, { q: "Alice Wonder" })).conversations
+      .length,
+    1,
   );
 });

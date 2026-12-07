@@ -29,14 +29,18 @@ export function allowed(user) {
   return addresses;
 }
 export function addressList(value) {
-  const values = Array.isArray(value)
-    ? value
-    : String(value || "").split(/[,;]/);
-  const result = [
-    ...new Set(
-      values.map((v) => String(v).trim().toLowerCase()).filter(Boolean),
-    ),
-  ];
+  const rawList = Array.isArray(value) ? value : [String(value || "")];
+  if (rawList.some((v) => /[\r\n]/.test(String(v)))) {
+    throw new MailError(
+      400,
+      "Enter valid recipient email addresses (up to 20).",
+    );
+  }
+  const values = rawList
+    .flatMap((v) => String(v || "").split(/[ \t,;]+/))
+    .map((v) => v.replace(/^[<>"']+|[<>"']+$/g, "").trim().toLowerCase())
+    .filter(Boolean);
+  const result = [...new Set(values)];
   if (
     result.length > 20 ||
     result.some(
@@ -99,9 +103,9 @@ export async function listConversations(db, user, query = {}) {
   if (query.q) {
     const q = `%${String(query.q).slice(0, 200).replace(/[!%_]/g, "!$&")}%`;
     filters.push(
-      "EXISTS (SELECT 1 FROM messages s WHERE s.conversation_id=c.id AND (s.subject LIKE ? ESCAPE '!' OR s.from_email LIKE ? ESCAPE '!' OR s.text_body LIKE ? ESCAPE '!'))",
+      "EXISTS (SELECT 1 FROM messages s WHERE s.conversation_id=c.id AND (s.subject LIKE ? ESCAPE '!' OR s.from_email LIKE ? ESCAPE '!' OR coalesce(s.from_name,'') LIKE ? ESCAPE '!' OR s.to_email LIKE ? ESCAPE '!' OR s.to_header LIKE ? ESCAPE '!' OR coalesce(s.text_body,'') LIKE ? ESCAPE '!'))",
     );
-    args.push(q, q, q);
+    args.push(q, q, q, q, q, q);
   }
   if (query.cursor) {
     let cursor;
@@ -247,4 +251,43 @@ export async function markRead(db, user, messageIds) {
     WHERE id IN (${marks(messageIds)}) AND inbox_address IN (${marks(addresses)}) AND direction='inbound' ON CONFLICT DO NOTHING`,
     args: [user.email, ...messageIds, ...addresses],
   });
+}
+export async function markUnread(db, user, messageIds) {
+  if (
+    !Array.isArray(messageIds) ||
+    messageIds.length > 100 ||
+    messageIds.some((id) => typeof id !== "string")
+  )
+    throw new MailError(400, "Invalid messages.");
+  if (!messageIds.length) return;
+  const addresses = allowed(user);
+  await db.execute({
+    sql: `DELETE FROM message_reads WHERE user_email=? AND message_fk IN (
+      SELECT id FROM messages WHERE id IN (${marks(messageIds)}) AND inbox_address IN (${marks(addresses)}) AND direction='inbound'
+    )`,
+    args: [user.email, ...messageIds, ...addresses],
+  });
+}
+export async function markConversationReadState(
+  db,
+  user,
+  conversationId,
+  unread,
+) {
+  await conversation(db, user, conversationId);
+  if (unread) {
+    await db.execute({
+      sql: `DELETE FROM message_reads WHERE user_email=? AND message_fk IN (
+        SELECT id FROM messages WHERE conversation_id=? AND direction='inbound'
+      )`,
+      args: [user.email, conversationId],
+    });
+  } else {
+    await db.execute({
+      sql: `INSERT INTO message_reads (message_fk,user_email)
+        SELECT id,? FROM messages WHERE conversation_id=? AND direction='inbound'
+        ON CONFLICT DO NOTHING`,
+      args: [user.email, conversationId],
+    });
+  }
 }

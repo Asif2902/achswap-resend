@@ -5,6 +5,7 @@ process.env.AUTH_SECRET = "browser-test-only-secret";
 process.env.TEAM_USERS_JSON = JSON.stringify([
   { email: "asif@achswap.app", password: "test-password" },
   { email: "john@achswap.app", password: "test-password" },
+  { email: "koushik@achswap.app", password: "test-password", allowSupport: false },
 ]);
 process.env.RESEND_API_KEY = "local-test-never-sent";
 const originalFetch = globalThis.fetch;
@@ -110,6 +111,10 @@ await seedReply(db, "support@achswap.app", "badge", "badge-reply", {
   date: "2026-09-10T10:00:00Z",
 });
 const { app } = await import("../app.js");
-app.listen(3031, "127.0.0.1", () =>
-  console.log("Isolated mailbox preview: http://127.0.0.1:3031"),
-);
+const port = Number(process.env.DEMO_PORT || 3031);
+app.listen(port, "127.0.0.1", () => {
+  console.log(`Isolated mailbox preview: http://127.0.0.1:${port}`);
+  console.log(
+    "Demo accounts (password: test-password): asif@achswap.app (full), john@achswap.app (full), koushik@achswap.app (admin-only)",
+  );
+});

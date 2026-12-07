@@ -6,10 +6,11 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "demo": "node test/ui-server.mjs",
     "test": "node --test test/mailbox.test.js test/email-html.test.js",
     "test:ui": "playwright test",
     "migrate": "node scripts/migrate.mjs",
-    "check": "node --check public/mail.js && node --check public/email-render.js && node --check email-html.js"
+    "check": "node --check public/mail.js && node --check public/email-render.js && node --check email-html.js && node --check profiles.js && node --check auth.js"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

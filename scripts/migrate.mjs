@@ -59,6 +59,25 @@ export async function migrate(db) {
         ),
       );
   }
+  const profilesInstalled =
+    (
+      await db.execute(
+        "SELECT name FROM sqlite_master WHERE name='schema_migrations'",
+      )
+    ).rows.length &&
+    (
+      await db.execute(
+        "SELECT version FROM schema_migrations WHERE version='0004_profiles'",
+      )
+    ).rows.length;
+  if (!profilesInstalled) {
+    await db.executeMultiple(
+      await readFile(
+        new URL("../migrations/0004_profiles.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+  }
   if ((await db.execute("PRAGMA foreign_key_check")).rows.length)
     throw new Error("Foreign key check failed");
 }

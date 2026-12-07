@@ -953,10 +953,32 @@
   }
 
   function parseAddressField(value) {
-    const list = String(value || "")
-      .split(/[,;]/)
-      .map((entry) => entry.trim())
-      .filter(Boolean);
+    const raw = String(value || "");
+    const extracted = [];
+    // Support pasted "Display Name <user@domain.com>" entries alongside plain
+    // space-, comma-, semicolon-, or newline-separated addresses.
+    const remainder = raw.replace(
+      /[^,;<\n]*<\s*([^<>\s,;]+@[^<>\s,;]+)\s*>/g,
+      (_, email) => {
+        extracted.push(email);
+        return " ";
+      },
+    );
+    const tokens = [
+      ...extracted,
+      ...remainder
+        .split(/[\s,;]+/)
+        .map((entry) => entry.replace(/^[<>"']+|[<>"']+$/g, "").trim())
+        .filter(Boolean),
+    ];
+    const seen = new Set();
+    const list = [];
+    for (const entry of tokens) {
+      const norm = entry.toLowerCase();
+      if (seen.has(norm)) continue;
+      seen.add(norm);
+      list.push(norm);
+    }
     const invalid = list.filter((entry) => !EMAIL_ADDRESS.test(entry));
     return { list, invalid };
   }

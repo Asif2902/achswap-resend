@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import login from "./api/login.js";
 import me from "./api/me.js";
+import profile from "./api/profile.js";
+import password from "./api/password.js";
 import senders from "./api/senders.js";
 import send from "./api/send.js";
 import conversations from "./api/conversations.js";
@@ -25,6 +27,8 @@ app.use((req, res, next) => {
 for (const [name, handler] of Object.entries({
   login,
   me,
+  profile,
+  password,
   senders,
   send,
   conversations,

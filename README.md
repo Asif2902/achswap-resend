@@ -21,6 +21,9 @@ Copy `.env.example` to `.env`, then set real values:
 - `RESEND_API_KEY`: Resend API key for verified `achswap.app` sending. Retrieving actual Message-IDs also requires permission to read sent email metadata; a sending-only key can send but cannot complete that lookup.
 - `AUTH_SECRET`: a strong random session-signing secret. Keep the existing value if existing sessions should remain valid.
 - Existing `USER_ASIF_*`, `USER_HOSSAIN_*`, `USER_SUKANTO_*` variables continue working. `USER_KOUSHIK_*` and `USER_ROLLINS_*` are admin-only: admin inbox + their own personal address, no support access (passwords come from `USER_KOUSHIK_PASS` / `USER_ROLLINS_PASS` in `.env` and Vercel env vars). Alternatively, `TEAM_USERS_JSON` supplies an arbitrary list of `{ "email": "member@achswap.app", "password": "..." }` objects; add `"allowSupport": false` to an entry for the same admin-only scope. When configured it replaces the legacy entries; invalid configuration fails closed.
+- Optional per-user password changes & ENV resets: members can sign in with their ENV password as before, or optionally set a personal password under **Account → Password & Security** (stored salted with `scrypt` in Turso `user_profiles`, immediately replacing their old password and signing out other devices). If a member forgets their custom password, an admin can reset them directly from ENV without touching the database in either of two ways:
+  1. Update their `USER_*_PASS` (or password in `TEAM_USERS_JSON`) — the change automatically invalidates their stored custom password and active sessions.
+  2. Keep the same ENV password and set `PASSWORD_RESET_USERS=member@achswap.app` (or `member@achswap.app:2` for subsequent resets, or `*` for everyone). Once they log back in with the ENV password, their custom password is cleared and they can set a new one anytime.
 - `EMAIL_DOMAIN=achswap.app`.
 
 Back up your existing Turso database before the upgrade, then:
@@ -92,10 +95,10 @@ Backend tests exercise actual SQLite/libSQL statements, schema preservation, aut
 To open the same isolated preview manually:
 
 ```sh
-node test/ui-server.mjs
+npm run demo
 ```
 
-Open [the fixture preview](http://127.0.0.1:3031), sign in as `asif@achswap.app` with password `test-password`. It uses an in-memory database and intercepts Resend requests; all messages are fictional and reset when stopped. This test server is not an API route and must not be used as the production start command.
+Open [the fixture preview](http://127.0.0.1:3031), sign in as `asif@achswap.app` (full access), `john@achswap.app` (full access), or `koushik@achswap.app` (admin-only, no Support) with password `test-password`. It uses an in-memory database and intercepts Resend requests; all messages and profile/password changes are isolated and reset when stopped. This test server is not an API route and must not be used as the production start command.
 
 ## API
 
@@ -103,12 +106,14 @@ All mailbox endpoints require `Authorization: Bearer <session token>`.
 
 | Endpoint | Behavior |
 | --- | --- |
-| `POST /api/login` | Existing email/password login |
-| `GET /api/me`, `/api/senders` | Current identity and authorized addresses |
+| `POST /api/login` | Email/password login (honors custom password override + automatic ENV reset) |
+| `GET /api/me`, `/api/senders` | Current identity, profile summary, and authorized addresses |
+| `GET /api/profile`, `POST /api/profile` | Read or update display name, role/title, email signature, and avatar color |
+| `POST /api/password` | Change password (verifies current password, revokes other sessions, returns fresh token) |
 | `GET /api/conversations?inbox=personal&view=unread&q=...&cursor=...` | Filtered paginated list; per-address unread counts |
 | `GET /api/conversation?id=...&before=...` | Authorized conversation and paginated messages |
-| `POST /api/read` | Mark only supplied visible message IDs read for this user |
-| `POST /api/send` | Compose with from/to/cc/subject/message/requestId, or reply with replyTo/message/requestId |
+| `POST /api/read` | Mark supplied message IDs or a conversation read/unread for this user |
+| `POST /api/send` | Compose with from/to/cc/bcc/subject/message/html/requestId, or reply with replyTo/message/requestId |
 | `POST /api/retry` | Retry saved outbound row by id or refresh its pending Message-ID |
 
 `replyTo` in the send request is the **database parent message row ID**, not a recipient string. A reply request cannot override To/CC. `requestId` is a client-generated UUID, kept unchanged for retries of that same content.

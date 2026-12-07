@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -27,6 +27,17 @@
   </head>
   <body>
     <main id="login" class="login-shell">
+      <button
+        type="button"
+        id="login-theme-toggle"
+        class="icon-button login-theme-btn"
+        title="Switch light or dark theme"
+        aria-label="Switch light or dark theme"
+      >
+        <svg class="icon" aria-hidden="true">
+          <use href="/img/mail-icons.svg#sun" />
+        </svg>
+      </button>
       <section class="login-card">
         <div class="brand">
           <img
@@ -38,27 +49,68 @@
           />
           <span>AchSwap</span><span class="brand-label">Mail</span>
         </div>
-        <h1>Welcome back.</h1>
-        <p class="muted">Sign in to your personal and shared inboxes.</p>
+        <h1>Sign in</h1>
+        <p class="muted">
+          Use your AchSwap team email to access your personal and shared inboxes.
+        </p>
         <form id="login-form">
-          <label
-            >Email address<input
+          <label class="field-group">
+            <span>Email address</span>
+            <input
               name="email"
               type="email"
               required
               autocomplete="username"
               placeholder="you@achswap.app"
-          /></label>
-          <label
-            >Password<input
-              name="password"
-              type="password"
-              required
-              autocomplete="current-password"
-              placeholder="Your team password"
-          /></label>
-          <button class="primary" type="submit">
-            Sign in
+            />
+          </label>
+          <label class="field-group">
+            <span>Password</span>
+            <div class="password-input-wrap">
+              <input
+                name="password"
+                type="password"
+                required
+                autocomplete="current-password"
+                placeholder="Enter your password"
+              />
+              <button
+                type="button"
+                class="icon-button password-toggle"
+                data-toggle-password
+                aria-label="Show password"
+                aria-pressed="false"
+              >
+                <svg class="icon" aria-hidden="true">
+                  <use href="/img/mail-icons.svg#eye" />
+                </svg>
+              </button>
+            </div>
+          </label>
+          <div class="login-aux">
+            <button
+              type="button"
+              id="forgot-toggle"
+              class="link-button"
+              aria-expanded="false"
+              aria-controls="forgot-help"
+            >
+              Forgot password?
+            </button>
+          </div>
+          <div id="forgot-help" class="info-callout" hidden>
+            <svg class="icon" aria-hidden="true">
+              <use href="/img/mail-icons.svg#info" />
+            </svg>
+            <div>
+              <strong>Password resets are managed by your team admin.</strong>
+              Ask an admin to update your password or set
+              <code>PASSWORD_RESET_USERS</code> in the server environment
+              config, then sign in with your team password.
+            </div>
+          </div>
+          <button class="primary login-submit" type="submit">
+            <span>Sign in</span>
             <svg class="icon" aria-hidden="true">
               <use href="/img/mail-icons.svg#arrow-right" />
             </svg>
@@ -67,234 +119,990 @@
         </form>
       </section>
     </main>
+
     <main id="workspace" class="workspace" hidden>
-      <aside class="sidebar">
-        <div class="brand">
-          <img
-            class="brand-icon"
-            src="/img/achswap-app-icon-rounded-192.png"
-            alt=""
-            width="36"
-            height="36"
-          />
-          <span>AchSwap</span><span class="brand-label">Mail</span>
+      <header class="topbar">
+        <div class="topbar-left">
+          <button
+            type="button"
+            id="sidebar-toggle"
+            class="icon-button"
+            title="Toggle navigation menu"
+            aria-label="Toggle navigation menu"
+            aria-expanded="true"
+          >
+            <svg class="icon" aria-hidden="true">
+              <use href="/img/mail-icons.svg#menu" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            id="brand-home"
+            class="brand brand-button"
+            aria-label="AchSwap Mail — Go to All mail"
+          >
+            <img
+              class="brand-icon"
+              src="/img/achswap-app-icon-rounded-192.png"
+              alt=""
+              width="32"
+              height="32"
+            />
+            <span>AchSwap</span><span class="brand-label">Mail</span>
+          </button>
         </div>
-        <button
-          id="compose"
-          aria-label="New message"
-          class="primary compose-button"
-        >
-          <svg class="icon" aria-hidden="true">
-            <use href="/img/mail-icons.svg#compose" /></svg
-          ><span>New message</span>
-        </button>
-        <nav aria-label="Mailboxes">
-          <button class="nav-item active" data-inbox="all" aria-current="page">
+
+        <form id="search-form" class="search-pill" role="search">
+          <button
+            type="submit"
+            class="icon-button search-submit-btn"
+            aria-label="Search"
+            title="Search"
+          >
             <svg class="icon" aria-hidden="true">
-              <use href="/img/mail-icons.svg#inbox" /></svg
-            ><span>All mail</span><span class="count" data-count="all"></span>
+              <use href="/img/mail-icons.svg#search" />
+            </svg>
           </button>
-          <button class="nav-item" data-inbox="personal">
+          <input
+            id="search"
+            type="search"
+            aria-label="Search mail"
+            placeholder="Search mail"
+            enterkeyhint="search"
+          />
+          <button
+            type="button"
+            id="search-clear"
+            class="icon-button search-clear-btn"
+            aria-label="Clear search"
+            title="Clear search"
+            hidden
+          >
             <svg class="icon" aria-hidden="true">
-              <use href="/img/mail-icons.svg#user" /></svg
-            ><span>Personal</span
-            ><span class="count" data-count="personal"></span>
+              <use href="/img/mail-icons.svg#close" />
+            </svg>
           </button>
-          <div class="nav-label shared-label">Shared inboxes</div>
-          <button class="nav-item" data-inbox="support">
+        </form>
+
+        <div class="topbar-right">
+          <button
+            type="button"
+            id="layout-toggle"
+            class="icon-button desktop-only"
+            title="Switch to split reading pane"
+            aria-label="Toggle split reading pane"
+            aria-pressed="false"
+          >
             <svg class="icon" aria-hidden="true">
-              <use href="/img/mail-icons.svg#support" /></svg
-            ><span>Support</span
-            ><span class="count" data-count="support"></span>
+              <use href="/img/mail-icons.svg#split" />
+            </svg>
           </button>
-          <button class="nav-item" data-inbox="admin">
+          <button
+            type="button"
+            id="theme-toggle"
+            class="icon-button"
+            title="Switch light or dark theme"
+            aria-label="Switch light or dark theme"
+          >
             <svg class="icon" aria-hidden="true">
-              <use href="/img/mail-icons.svg#shield" /></svg
-            ><span>Admin</span><span class="count" data-count="admin"></span>
+              <use href="/img/mail-icons.svg#sun" />
+            </svg>
           </button>
-        </nav>
-        <div class="sidebar-bottom">
-          <div class="profile">
-            <span id="avatar" class="avatar"></span>
-            <div>
-              <strong id="user-name"></strong><small id="user-email"></small>
-            </div>
+          <button
+            type="button"
+            id="settings-trigger"
+            class="icon-button desktop-only"
+            title="Profile & password settings"
+            aria-label="Profile & password settings"
+          >
+            <svg class="icon" aria-hidden="true">
+              <use href="/img/mail-icons.svg#settings" />
+            </svg>
+          </button>
+          <div class="account-anchor">
             <button
-              id="logout"
-              class="icon-button"
-              title="Sign out"
-              aria-label="Sign out"
+              type="button"
+              id="account-trigger"
+              class="account-trigger"
+              aria-haspopup="dialog"
+              aria-expanded="false"
+              aria-controls="account-popover"
+              aria-label="Account menu"
+            >
+              <span id="avatar" class="avatar"></span>
+            </button>
+            <div
+              id="account-popover"
+              class="account-popover"
+              role="dialog"
+              aria-label="Account"
+              hidden
+            >
+              <div class="popover-head">
+                <span id="popover-email" class="popover-email"></span>
+                <button
+                  type="button"
+                  id="popover-close"
+                  class="icon-button icon-button-sm"
+                  aria-label="Close account menu"
+                >
+                  <svg class="icon" aria-hidden="true">
+                    <use href="/img/mail-icons.svg#close" />
+                  </svg>
+                </button>
+              </div>
+              <div class="popover-hero">
+                <span id="popover-avatar" class="avatar avatar-lg"></span>
+                <strong id="popover-greeting"></strong>
+                <span id="popover-title" class="popover-subtitle" hidden></span>
+                <div id="popover-access" class="popover-access"></div>
+                <div class="popover-cta-row">
+                  <button
+                    type="button"
+                    id="open-profile-btn"
+                    class="pill-outline-btn"
+                  >
+                    <svg class="icon" aria-hidden="true">
+                      <use href="/img/mail-icons.svg#user" />
+                    </svg>
+                    <span>Manage profile</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="open-password-btn"
+                    class="pill-outline-btn"
+                  >
+                    <svg class="icon" aria-hidden="true">
+                      <use href="/img/mail-icons.svg#key" />
+                    </svg>
+                    <span>Change password</span>
+                  </button>
+                </div>
+              </div>
+              <div class="popover-quick-row">
+                <button
+                  type="button"
+                  id="popover-theme-btn"
+                  class="popover-row-btn"
+                >
+                  <svg class="icon" aria-hidden="true">
+                    <use href="/img/mail-icons.svg#sun" />
+                  </svg>
+                  <span id="popover-theme-label">Switch to Light mode</span>
+                </button>
+                <button
+                  type="button"
+                  id="popover-layout-btn"
+                  class="popover-row-btn desktop-only"
+                >
+                  <svg class="icon" aria-hidden="true">
+                    <use href="/img/mail-icons.svg#split" />
+                  </svg>
+                  <span id="popover-layout-label">Enable split pane</span>
+                </button>
+              </div>
+              <div class="popover-foot">
+                <button type="button" id="logout" class="popover-signout">
+                  <svg class="icon" aria-hidden="true">
+                    <use href="/img/mail-icons.svg#logout" />
+                  </svg>
+                  <span>Sign out</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="shell-body">
+        <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+        <aside id="sidebar" class="sidebar" aria-label="Mail navigation">
+          <button
+            type="button"
+            id="compose"
+            aria-label="New message"
+            class="compose-button"
+          >
+            <svg class="icon" aria-hidden="true">
+              <use href="/img/mail-icons.svg#compose" />
+            </svg>
+            <span>Compose</span>
+          </button>
+
+          <nav class="sidebar-nav" aria-label="Mailboxes">
+            <button
+              type="button"
+              class="nav-item active"
+              data-inbox="all"
+              data-nav-view="all"
+              aria-current="page"
             >
               <svg class="icon" aria-hidden="true">
-                <use href="/img/mail-icons.svg#logout" />
+                <use href="/img/mail-icons.svg#inbox" />
+              </svg>
+              <span class="nav-text">All mail</span>
+              <span class="count" data-count="all"></span>
+            </button>
+            <button
+              type="button"
+              class="nav-item"
+              data-inbox="all"
+              data-nav-view="unread"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="/img/mail-icons.svg#mail-unread" />
+              </svg>
+              <span class="nav-text">Unread</span>
+              <span class="count" data-count="unread-nav"></span>
+            </button>
+            <button
+              type="button"
+              class="nav-item"
+              data-inbox="all"
+              data-nav-view="sent"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="/img/mail-icons.svg#send" />
+              </svg>
+              <span class="nav-text">Sent</span>
+            </button>
+
+            <div class="nav-label shared-label">Inboxes</div>
+            <button
+              type="button"
+              class="nav-item"
+              data-inbox="personal"
+              data-nav-view="all"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="/img/mail-icons.svg#user" />
+              </svg>
+              <span class="nav-text">Personal</span>
+              <span class="count" data-count="personal"></span>
+            </button>
+            <button
+              type="button"
+              class="nav-item"
+              data-inbox="support"
+              data-nav-view="all"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="/img/mail-icons.svg#support" />
+              </svg>
+              <span class="nav-text">Support</span>
+              <span class="count" data-count="support"></span>
+            </button>
+            <button
+              type="button"
+              class="nav-item"
+              data-inbox="admin"
+              data-nav-view="all"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="/img/mail-icons.svg#shield" />
+              </svg>
+              <span class="nav-text">Admin</span>
+              <span class="count" data-count="admin"></span>
+            </button>
+          </nav>
+
+          <div class="sidebar-bottom">
+            <button
+              type="button"
+              id="sidebar-profile-btn"
+              class="sidebar-profile-card"
+              title="Open profile & password settings"
+            >
+              <span id="sidebar-avatar" class="avatar avatar-sm"></span>
+              <div class="sidebar-profile-meta">
+                <strong id="user-name"></strong>
+                <small id="user-email"></small>
+              </div>
+              <svg class="icon sidebar-profile-gear" aria-hidden="true">
+                <use href="/img/mail-icons.svg#key" />
               </svg>
             </button>
           </div>
-        </div>
-      </aside>
-      <section class="mail-pane">
-        <header class="mail-toolbar">
-          <h1 id="inbox-title">All mail</h1>
-          <div class="toolbar-actions">
-            <form id="search-form" role="search">
-              <svg class="icon" aria-hidden="true">
-                <use href="/img/mail-icons.svg#search" />
-              </svg>
-              <input
-                id="search"
-                type="search"
-                aria-label="Search mail"
-                placeholder="Search mail"
-                enterkeyhint="search"
-              />
-            </form>
+        </aside>
+
+        <section class="mail-sheet">
+          <div id="mail-layout" class="mail-layout">
+            <section class="list-pane" aria-label="Conversations">
+              <header class="list-toolbar">
+                <div class="list-toolbar-left">
+                  <button
+                    type="button"
+                    id="refresh"
+                    class="icon-button icon-button-sm"
+                    title="Refresh mail"
+                    aria-label="Refresh mail"
+                  >
+                    <svg class="icon" aria-hidden="true">
+                      <use href="/img/mail-icons.svg#refresh" />
+                    </svg>
+                  </button>
+                  <h1 id="inbox-title" class="inbox-heading">All mail</h1>
+                  <div class="tabs" role="group" aria-label="Message filter">
+                    <button
+                      type="button"
+                      class="active"
+                      data-view="all"
+                      aria-pressed="true"
+                    >
+                      All
+                    </button>
+                    <button type="button" data-view="unread" aria-pressed="false">
+                      Unread
+                    </button>
+                    <button type="button" data-view="sent" aria-pressed="false">
+                      Sent
+                    </button>
+                  </div>
+                </div>
+                <div class="list-toolbar-right">
+                  <span id="result-count" class="result-count"></span>
+                </div>
+              </header>
+
+              <div id="search-banner" class="search-banner" hidden>
+                <span id="search-banner-text"></span>
+                <button
+                  type="button"
+                  id="search-banner-clear"
+                  class="link-button"
+                >
+                  Clear search
+                </button>
+              </div>
+
+              <div id="list-error" class="error list-error" role="alert"></div>
+              <div
+                id="conversation-list"
+                class="conversation-list"
+                aria-live="polite"
+              ></div>
+              <button
+                type="button"
+                id="load-more"
+                class="load-more"
+                hidden
+              >
+                Load more conversations
+              </button>
+            </section>
+
+            <section
+              id="reader"
+              class="reader"
+              aria-label="Conversation"
+              tabindex="-1"
+            >
+              <div class="reader-empty">
+                <span class="empty-symbol">
+                  <svg class="icon" aria-hidden="true">
+                    <use href="/img/mail-icons.svg#mail" />
+                  </svg>
+                </span>
+                <h2>Select a conversation</h2>
+                <p>Choose an email from the list to read or reply.</p>
+              </div>
+            </section>
+          </div>
+        </section>
+      </div>
+
+      <button
+        type="button"
+        id="mobile-compose"
+        class="mobile-fab"
+        aria-label="Compose message"
+      >
+        <svg class="icon" aria-hidden="true">
+          <use href="/img/mail-icons.svg#compose" />
+        </svg>
+        <span>Compose</span>
+      </button>
+    </main>
+
+    <!-- Gmail-style non-blocking floating compose dock (desktop) / full sheet (mobile) -->
+    <section
+      id="composer"
+      class="compose-dock"
+      role="dialog"
+      aria-labelledby="compose-title"
+      aria-modal="false"
+      hidden
+    >
+      <form id="compose-form" class="compose-form">
+        <header class="compose-head" id="compose-header-bar">
+          <h2 id="compose-title">New message</h2>
+          <div class="compose-head-actions">
             <button
-              id="refresh"
-              class="icon-button"
-              title="Refresh mail"
-              aria-label="Refresh mail"
+              type="button"
+              id="minimize-compose"
+              class="icon-button icon-button-xs desktop-only"
+              title="Minimize"
+              aria-label="Minimize compose"
             >
               <svg class="icon" aria-hidden="true">
-                <use href="/img/mail-icons.svg#refresh" />
+                <use href="/img/mail-icons.svg#minimize" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              id="expand-compose"
+              class="icon-button icon-button-xs desktop-only"
+              title="Expand compose window"
+              aria-label="Expand compose window"
+              aria-pressed="false"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="/img/mail-icons.svg#expand" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              id="close-compose"
+              class="icon-button icon-button-xs"
+              title="Close"
+              aria-label="Close new message"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="/img/mail-icons.svg#close" />
               </svg>
             </button>
           </div>
         </header>
-        <div class="mail-layout">
-          <section class="list-pane" aria-label="Conversations">
-            <div class="list-top">
-              <div class="tabs" role="group" aria-label="Message filter">
-                <button class="active" data-view="all" aria-pressed="true">
-                  All
-                </button>
-                <button data-view="unread" aria-pressed="false">Unread</button>
-                <button data-view="sent" aria-pressed="false">Sent</button>
+        <div class="compose-body-shell">
+          <div class="compose-fields">
+            <label class="compose-field-row">
+              <span>From</span>
+              <select id="compose-from" required></select>
+            </label>
+            <div class="compose-to-row">
+              <div class="compose-field-row recipient-field-row">
+                <label class="recipient-label" for="compose-to">To</label>
+                <div class="recipient-box" data-recipient-box="compose-to">
+                  <input
+                    id="compose-to"
+                    class="recipient-input"
+                    placeholder="Recipients (Space, comma, or Enter)"
+                    autocomplete="off"
+                  />
+                </div>
               </div>
-              <span id="result-count" class="muted"></span>
+              <div class="compose-copy-toggles">
+                <button
+                  type="button"
+                  id="toggle-cc"
+                  class="ghost-toggle"
+                  aria-pressed="false"
+                >
+                  Cc
+                </button>
+                <button
+                  type="button"
+                  id="toggle-bcc"
+                  class="ghost-toggle"
+                  aria-pressed="false"
+                >
+                  Bcc
+                </button>
+              </div>
             </div>
-            <div id="list-error" class="error list-error" role="alert"></div>
-            <div
-              id="conversation-list"
-              class="conversation-list"
-              aria-live="polite"
-            ></div>
-            <button id="load-more" class="load-more" hidden>
-              Load more conversations
+            <div id="compose-cc-row" class="compose-field-row recipient-field-row" hidden>
+              <label class="recipient-label" for="compose-cc">Cc</label>
+              <div class="recipient-box" data-recipient-box="compose-cc">
+                <input
+                  id="compose-cc"
+                  class="recipient-input"
+                  placeholder="Add Cc (Space, comma, or Enter)"
+                  autocomplete="off"
+                />
+              </div>
+            </div>
+            <div id="compose-bcc-row" class="compose-field-row recipient-field-row" hidden>
+              <label class="recipient-label" for="compose-bcc">Bcc</label>
+              <div class="recipient-box" data-recipient-box="compose-bcc">
+                <input
+                  id="compose-bcc"
+                  class="recipient-input"
+                  placeholder="Add Bcc (Space, comma, or Enter)"
+                  autocomplete="off"
+                />
+              </div>
+            </div>
+            <label class="compose-field-row">
+              <span>Subject</span>
+              <input
+                id="compose-subject"
+                required
+                maxlength="998"
+                placeholder="Subject"
+              />
+            </label>
+          </div>
+          <div class="editor-toolbar" id="compose-toolbar"></div>
+          <div id="compose-insert-bar" class="inline-insert-bar" hidden>
+            <input
+              id="compose-insert-input"
+              type="url"
+              placeholder="https://..."
+              aria-label="URL"
+            />
+            <button
+              type="button"
+              id="compose-insert-apply"
+              class="pill-small-primary"
+            >
+              Insert
             </button>
-          </section>
-          <section
-            id="reader"
-            class="reader"
-            aria-label="Conversation"
-            tabindex="-1"
-          >
-            <div class="reader-empty">
-              <span class="empty-symbol"
-                ><svg class="icon" aria-hidden="true">
-                  <use href="/img/mail-icons.svg#mail" /></svg
-              ></span>
-              <h2>Select a conversation</h2>
-              <p>Read and reply to your team’s mail here.</p>
+            <button
+              type="button"
+              id="compose-insert-cancel"
+              class="ghost-toggle"
+            >
+              Cancel
+            </button>
+          </div>
+          <div
+            id="compose-body"
+            class="editor-area is-empty"
+            contenteditable="true"
+            role="textbox"
+            aria-multiline="true"
+            aria-label="Message"
+            data-placeholder="Write your message…"
+          ></div>
+          <div
+            id="compose-preview"
+            class="message-body is-html compose-preview"
+            hidden
+          ></div>
+          <p id="compose-error" class="error" role="alert"></p>
+          <footer class="compose-footer">
+            <div class="compose-footer-left">
+              <button class="primary compose-send-btn" type="submit">
+                <span>Send message</span>
+                <svg class="icon" aria-hidden="true">
+                  <use href="/img/mail-icons.svg#send" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                id="compose-preview-toggle"
+                class="ghost-toggle"
+              >
+                Preview
+              </button>
+              <button
+                type="button"
+                id="compose-signature-btn"
+                class="ghost-toggle"
+                title="Insert your saved email signature"
+                hidden
+              >
+                + Signature
+              </button>
             </div>
-          </section>
+            <span class="shortcut-hint desktop-only">Ctrl+Enter to send</span>
+          </footer>
         </div>
-      </section>
-    </main>
-    <dialog id="composer" aria-labelledby="compose-title">
-      <form id="compose-form">
+      </form>
+    </section>
+
+    <!-- Account, Profile & Password Settings Modal -->
+    <dialog
+      id="account-modal"
+      class="account-modal"
+      aria-labelledby="account-modal-title"
+    >
+      <div class="account-modal-shell">
         <header class="dialog-head">
-          <h2 id="compose-title">New message</h2>
+          <div class="dialog-title-group">
+            <h2 id="account-modal-title">Account settings</h2>
+            <small id="account-modal-email" class="muted"></small>
+          </div>
           <button
             type="button"
-            id="close-compose"
-            class="icon-button"
-            aria-label="Close new message"
+            id="close-account-modal"
+            class="icon-button icon-button-sm"
+            aria-label="Close account settings"
           >
             <svg class="icon" aria-hidden="true">
               <use href="/img/mail-icons.svg#close" />
             </svg>
           </button>
         </header>
-        <div class="compose-fields">
-          <label>From<select id="compose-from" required></select></label>
-          <div class="compose-to-row">
-            <label
-              >To<input
-                id="compose-to"
-                required
-                placeholder="name@example.com, other@example.com"
-                autocomplete="off"
-            /></label>
-            <div class="compose-copy-toggles">
-              <button
-                type="button"
-                id="toggle-cc"
-                class="ghost-toggle"
-                aria-pressed="false"
-              >
-                Cc
-              </button>
-              <button
-                type="button"
-                id="toggle-bcc"
-                class="ghost-toggle"
-                aria-pressed="false"
-              >
-                Bcc
-              </button>
-            </div>
+
+        <div class="account-modal-body">
+          <nav class="modal-tabs" role="tablist" aria-label="Account sections">
+            <button
+              type="button"
+              role="tab"
+              id="tab-profile"
+              class="modal-tab active"
+              data-account-tab="profile"
+              aria-selected="true"
+              aria-controls="panel-profile"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="/img/mail-icons.svg#user" />
+              </svg>
+              <span>Profile</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="tab-security"
+              class="modal-tab"
+              data-account-tab="security"
+              aria-selected="false"
+              aria-controls="panel-security"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="/img/mail-icons.svg#lock" />
+              </svg>
+              <span>Password &amp; Security</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="tab-preferences"
+              class="modal-tab"
+              data-account-tab="preferences"
+              aria-selected="false"
+              aria-controls="panel-preferences"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="/img/mail-icons.svg#sliders" />
+              </svg>
+              <span>Appearance</span>
+            </button>
+          </nav>
+
+          <div class="modal-panels">
+            <!-- Profile Tab -->
+            <section
+              id="panel-profile"
+              class="modal-panel"
+              role="tabpanel"
+              aria-labelledby="tab-profile"
+            >
+              <form id="profile-form" class="settings-form">
+                <div class="profile-preview-card">
+                  <span
+                    id="profile-avatar-preview"
+                    class="avatar avatar-xl"
+                  ></span>
+                  <div class="profile-preview-info">
+                    <strong id="profile-preview-name"></strong>
+                    <span id="profile-preview-role" class="muted"></span>
+                    <div
+                      id="avatar-color-picker"
+                      class="color-swatches"
+                      role="radiogroup"
+                      aria-label="Avatar color"
+                    ></div>
+                  </div>
+                </div>
+
+                <div class="form-grid-2">
+                  <label class="field-group">
+                    <span>Display name</span>
+                    <input
+                      id="profile-display-name"
+                      type="text"
+                      maxlength="80"
+                      placeholder="e.g. Asif Rahman"
+                      autocomplete="name"
+                    />
+                  </label>
+                  <label class="field-group">
+                    <span>Role or title</span>
+                    <input
+                      id="profile-title"
+                      type="text"
+                      maxlength="80"
+                      placeholder="e.g. Operations, Support Lead"
+                    />
+                  </label>
+                </div>
+
+                <label class="field-group">
+                  <span class="field-label-row">
+                    <span>Email signature</span>
+                    <small id="signature-counter" class="muted">0 / 1000</small>
+                  </span>
+                  <textarea
+                    id="profile-signature"
+                    rows="4"
+                    maxlength="1000"
+                    placeholder="Optional signature added when composing messages&#10;e.g. Best regards,&#10;Asif — AchSwap Team"
+                  ></textarea>
+                </label>
+
+                <label class="checkbox-row">
+                  <input id="profile-auto-signature" type="checkbox" />
+                  <span>Automatically include signature in new messages</span>
+                </label>
+
+                <div class="account-meta-box">
+                  <div class="account-meta-row">
+                    <span class="muted">Account email</span>
+                    <strong id="profile-readonly-email"></strong>
+                  </div>
+                  <div class="account-meta-row">
+                    <span class="muted">Allowed sending addresses</span>
+                    <div id="profile-senders-list" class="badge-group"></div>
+                  </div>
+                </div>
+
+                <p id="profile-error" class="error" role="alert"></p>
+                <p id="profile-success" class="success-msg" role="status"></p>
+
+                <div class="settings-actions">
+                  <button type="submit" class="primary" id="profile-save-btn">
+                    Save profile
+                  </button>
+                </div>
+              </form>
+            </section>
+
+            <!-- Security & Password Tab -->
+            <section
+              id="panel-security"
+              class="modal-panel"
+              role="tabpanel"
+              aria-labelledby="tab-security"
+              hidden
+            >
+              <div id="password-status-card" class="status-banner">
+                <span class="status-icon">
+                  <svg class="icon" aria-hidden="true">
+                    <use href="/img/mail-icons.svg#key" />
+                  </svg>
+                </span>
+                <div>
+                  <strong id="password-status-title"></strong>
+                  <p id="password-status-desc" class="muted"></p>
+                </div>
+              </div>
+
+              <form id="password-form" class="settings-form">
+                <label class="field-group">
+                  <span>Current password</span>
+                  <div class="password-input-wrap">
+                    <input
+                      id="current-password"
+                      type="password"
+                      required
+                      autocomplete="current-password"
+                      placeholder="Enter your current password"
+                    />
+                    <button
+                      type="button"
+                      class="icon-button password-toggle"
+                      data-toggle-password
+                      aria-label="Show password"
+                      aria-pressed="false"
+                    >
+                      <svg class="icon" aria-hidden="true">
+                        <use href="/img/mail-icons.svg#eye" />
+                      </svg>
+                    </button>
+                  </div>
+                </label>
+
+                <label class="field-group">
+                  <span>New password</span>
+                  <div class="password-input-wrap">
+                    <input
+                      id="new-password"
+                      type="password"
+                      required
+                      minlength="8"
+                      maxlength="128"
+                      autocomplete="new-password"
+                      placeholder="At least 8 characters"
+                    />
+                    <button
+                      type="button"
+                      class="icon-button password-toggle"
+                      data-toggle-password
+                      aria-label="Show password"
+                      aria-pressed="false"
+                    >
+                      <svg class="icon" aria-hidden="true">
+                        <use href="/img/mail-icons.svg#eye" />
+                      </svg>
+                    </button>
+                  </div>
+                  <div class="strength-wrap" id="password-strength" hidden>
+                    <div class="strength-bar">
+                      <span id="password-strength-fill"></span>
+                    </div>
+                    <small id="password-strength-label"></small>
+                  </div>
+                </label>
+
+                <label class="field-group">
+                  <span>Confirm new password</span>
+                  <div class="password-input-wrap">
+                    <input
+                      id="confirm-password"
+                      type="password"
+                      required
+                      minlength="8"
+                      maxlength="128"
+                      autocomplete="new-password"
+                      placeholder="Re-enter your new password"
+                    />
+                    <button
+                      type="button"
+                      class="icon-button password-toggle"
+                      data-toggle-password
+                      aria-label="Show password"
+                      aria-pressed="false"
+                    >
+                      <svg class="icon" aria-hidden="true">
+                        <use href="/img/mail-icons.svg#eye" />
+                      </svg>
+                    </button>
+                  </div>
+                </label>
+
+                <p class="form-hint muted">
+                  Updating your password activates your personal password right
+                  away and signs out other devices while keeping this browser
+                  signed in.
+                </p>
+
+                <p id="password-error" class="error" role="alert"></p>
+                <p id="password-success" class="success-msg" role="status"></p>
+
+                <div class="settings-actions">
+                  <button type="submit" class="primary" id="password-save-btn">
+                    Update password
+                  </button>
+                </div>
+              </form>
+
+              <div class="info-callout">
+                <svg class="icon" aria-hidden="true">
+                  <use href="/img/mail-icons.svg#info" />
+                </svg>
+                <div>
+                  <strong>Admin reset via environment config</strong>
+                  If you ever forget your custom password, an admin can reset it
+                  immediately by updating your password in the server
+                  environment variables or adding your email to
+                  <code>PASSWORD_RESET_USERS</code>.
+                </div>
+              </div>
+            </section>
+
+            <!-- Appearance & Preferences Tab -->
+            <section
+              id="panel-preferences"
+              class="modal-panel"
+              role="tabpanel"
+              aria-labelledby="tab-preferences"
+              hidden
+            >
+              <div class="settings-form">
+                <div class="pref-section">
+                  <h3>Theme</h3>
+                  <div class="pref-cards">
+                    <button
+                      type="button"
+                      class="pref-card"
+                      data-pref-theme="dark"
+                    >
+                      <span class="pref-swatch pref-swatch-dark"></span>
+                      <strong>AchSwap Dark</strong>
+                      <small class="muted">Dark workspace</small>
+                    </button>
+                    <button
+                      type="button"
+                      class="pref-card"
+                      data-pref-theme="light"
+                    >
+                      <span class="pref-swatch pref-swatch-light"></span>
+                      <strong>Gmail Light</strong>
+                      <small class="muted">Bright classic look</small>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="pref-section desktop-only">
+                  <h3>Reading pane</h3>
+                  <div class="pref-cards">
+                    <button
+                      type="button"
+                      class="pref-card"
+                      data-pref-layout="list"
+                    >
+                      <svg class="icon" aria-hidden="true">
+                        <use href="/img/mail-icons.svg#list" />
+                      </svg>
+                      <strong>No split (Gmail)</strong>
+                      <small class="muted">Full-width inbox list</small>
+                    </button>
+                    <button
+                      type="button"
+                      class="pref-card"
+                      data-pref-layout="split"
+                    >
+                      <svg class="icon" aria-hidden="true">
+                        <use href="/img/mail-icons.svg#split" />
+                      </svg>
+                      <strong>Right of inbox</strong>
+                      <small class="muted">Side-by-side reader</small>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="pref-section">
+                  <h3>Inbox density</h3>
+                  <div class="pref-cards">
+                    <button
+                      type="button"
+                      class="pref-card"
+                      data-pref-density="comfortable"
+                    >
+                      <strong>Comfortable</strong>
+                      <small class="muted">Relaxed row spacing</small>
+                    </button>
+                    <button
+                      type="button"
+                      class="pref-card"
+                      data-pref-density="compact"
+                    >
+                      <strong>Compact</strong>
+                      <small class="muted">More emails per screen</small>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="shortcuts-card">
+                  <h3>Keyboard shortcuts</h3>
+                  <div class="shortcuts-grid">
+                    <div><kbd>c</kbd> <span>Compose new message</span></div>
+                    <div><kbd>/</kbd> <span>Focus search</span></div>
+                    <div><kbd>r</kbd> <span>Refresh inbox</span></div>
+                    <div><kbd>Esc</kbd> <span>Back to list / close</span></div>
+                    <div><kbd>j</kbd> / <kbd>k</kbd> <span>Next / previous thread</span></div>
+                    <div><kbd>Ctrl+Enter</kbd> <span>Send message or reply</span></div>
+                  </div>
+                </div>
+              </div>
+            </section>
           </div>
-          <label id="compose-cc-row" hidden
-            ><span>Cc</span
-            ><input
-              id="compose-cc"
-              placeholder="Separate addresses with commas"
-              autocomplete="off"
-          /></label>
-          <label id="compose-bcc-row" hidden
-            ><span>Bcc</span
-            ><input
-              id="compose-bcc"
-              placeholder="Separate addresses with commas"
-              autocomplete="off"
-          /></label>
-          <label
-            >Subject<input
-              id="compose-subject"
-              required
-              maxlength="998"
-              placeholder="Add a subject"
-          /></label>
         </div>
-        <div class="editor-toolbar" id="compose-toolbar"></div>
-        <div
-          id="compose-body"
-          class="editor-area is-empty"
-          contenteditable="true"
-          role="textbox"
-          aria-multiline="true"
-          aria-label="Message"
-          data-placeholder="Write your message…"
-        ></div>
-        <div
-          id="compose-preview"
-          class="message-body is-html compose-preview"
-          hidden
-        ></div>
-        <p id="compose-error" class="error" role="alert"></p>
-        <footer>
-          <button type="button" id="compose-preview-toggle" class="text-button">
-            Preview
-          </button>
-          <button class="primary" type="submit">
-            Send message
-            <svg class="icon" aria-hidden="true">
-              <use href="/img/mail-icons.svg#send" />
-            </svg>
-          </button>
-        </footer>
-      </form>
+      </div>
     </dialog>
+
     <div id="toast" class="toast" role="status" hidden></div>
   </body>
 </html>
